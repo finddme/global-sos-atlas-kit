@@ -1,0 +1,18 @@
+{
+  "upstream": "https://github.com/organicmaps/organicmaps",
+  "source_commit": "d81f9197c6759f67aaed60f4f9c819e834dd02cd",
+  "flatpak_app_commit": "94710ca4dc483f8eb7dca05b1960e24e3d16066fce7128729e33ccb67e2a9b15",
+  "sdk": "org.kde.Sdk/x86_64/6.10",
+  "sdk_commit": "58a3c36a9e2cbd3fb3507d88d9195b3dcb8e8cde7bce86a0a0a5700a28a0ea18",
+  "runtime": "org.kde.Platform/x86_64/6.10",
+  "runtime_commit": "31742ff0f905913c512ea732960bbdeffa8306dcbebca45eeee62bfed0ca03a3",
+  "cmake_build_type": "Release",
+  "unity_batch_size": 8,
+  "parallel_jobs": 2,
+  "map_version": 260527,
+  "status": "desktop build and isolated offline GUI verification passed; physical GNSS validation blocked by absent receiver",
+  "viewer_sha256": "3332ba6c2482761e08ba059f75a702d33024013820894cf513812036c01fcc14",
+  "patch_sha256": "7db95c7937471bddc77b966010158bb2257f873489579d63eb0fc9789611876d",
+  "qt_version": "6.10.3",
+  "evidence": "dev/poc/maps-ui/evidence"
+}

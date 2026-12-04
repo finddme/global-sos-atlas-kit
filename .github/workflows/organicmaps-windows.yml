@@ -1,0 +1,194 @@
+# Builds the Korea SOS Atlas Kit edition of the Organic Maps desktop viewer
+# for Windows x64 and publishes it as a workflow artifact.
+#
+# Base: Organic Maps release 2026.11.11-39 (the first release line with
+# upstream Windows support), plus integrations/organicmaps/
+# desktop-usability-2026.11.patch. The steps mirror upstream's own Windows CI
+# (.github/workflows/build-cmake.yaml at that commit) and its "direct"
+# distribution staging (tools/windows/stage_runtime.py). Upstream stages Qt
+# without the compiler runtime, so the Visual C++ runtime DLLs are added
+# app-locally here: the result runs on a fresh Windows 10/11 without installs.
+name: Organic Maps (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - integrations/organicmaps/desktop-usability-2026.11.patch
+      - .github/workflows/organicmaps-windows.yml
+
+permissions:
+  contents: read
+
+env:
+  OM_REPOSITORY: organicmaps/organicmaps
+  OM_COMMIT: 5c0c5ec0a706b9bea17b4d5b0b40e7b60f916a13 # tag 2026.11.11-39-android
+  WINDOWS_QT_VERSION: '6.8.3'
+  WINDOWS_QT_ARCH: msvc2022_64
+  WINDOWS_QT_MODULES: qtpositioning
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Keep LF endings: the patch is LF and would not apply to CRLF checkouts.
+      - name: Disable line ending conversion
+        run: git config --global core.autocrlf false
+
+      - name: Checkout kit sources
+        uses: actions/checkout@v6
+        with:
+          path: kit
+
+      - name: Checkout Organic Maps
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.OM_REPOSITORY }}
+          ref: ${{ env.OM_COMMIT }}
+          path: om
+          # tools/unix/version.sh counts commits in a 128-commit window.
+          fetch-depth: 128
+
+      - name: Submodules
+        working-directory: om
+        run: git submodule update --depth 1 --init --recursive --jobs=20
+
+      - name: Apply kit patch
+        working-directory: om
+        run: |
+          test "$(git rev-parse HEAD)" = "$OM_COMMIT"
+          git apply --check ../kit/integrations/organicmaps/desktop-usability-2026.11.patch
+          git apply ../kit/integrations/organicmaps/desktop-usability-2026.11.patch
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          dir: ${{ runner.temp }}
+          version: ${{ env.WINDOWS_QT_VERSION }}
+          arch: win64_${{ env.WINDOWS_QT_ARCH }}
+          modules: ${{ env.WINDOWS_QT_MODULES }}
+          cache: true
+          set-env: false
+
+      - name: Configure Qt
+        run: |
+          qt_root="$(cygpath -m "$RUNNER_TEMP")/Qt/$WINDOWS_QT_VERSION/$WINDOWS_QT_ARCH"
+          test -f "$qt_root/bin/qmake.exe"
+          echo "$qt_root/bin" >> "$GITHUB_PATH"
+          echo "QT_PATH=$qt_root" >> "$GITHUB_ENV"
+
+      - name: Set up MSVC environment
+        uses: TheMrMilchmann/setup-msvc-dev@v4.1.0
+        with:
+          arch: x64
+
+      - name: Configure ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: kit-organicmaps-windows-${{ env.OM_COMMIT }}
+          max-size: 2G
+
+      - name: Configure
+        working-directory: om
+        env:
+          CC: cl.exe
+          CXX: cl.exe
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          cmake --preset ci-windows \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DOMIM_WINDOWS_DISTRIBUTION=direct \
+            -DBUILD_TESTING=OFF
+
+      - name: Compile
+        working-directory: om
+        # -k 0: report every compile error in one run.
+        run: cmake --build build --target desktop -- -k 0
+
+      - name: Stage runtime
+        working-directory: om
+        run: |
+          stage="$GITHUB_WORKSPACE/stage"
+          cmake --install build --component WindowsRuntime --config Release --prefix "$stage"
+          test -f "$stage/OrganicMaps.exe"
+
+      - name: Add Visual C++ runtime (app-local)
+        run: |
+          stage="$GITHUB_WORKSPACE/stage"
+          redist="$(cygpath -u "$VCToolsRedistDir")"
+          crt=$(ls -d "$redist"/x64/Microsoft.VC*.CRT | head -1)
+          test -n "$crt"
+          cp -v "$crt"/*.dll "$stage/"
+          echo "$crt" > "$stage/licenses/VC-RUNTIME-SOURCE.txt"
+
+      # CPU rendering for PCs without a usable graphics driver. drape calls
+      # opengl32.dll directly, so Qt's opengl32sw.dll cannot serve it (white
+      # map). With SOS_ATLAS_SOFTWARE_GL=1 the patched viewer loads
+      # mesa/opengl32.dll (Mesa llvmpipe) under that module name before
+      # opengl32.dll is bound (it is delay-loaded). Qt's opengl32sw.dll stays:
+      # Qt's own fallback then gives a context the viewer detects as unusable,
+      # and it exits (75) so the kit reopens it in CPU mode.
+      - name: Add Mesa llvmpipe for CPU rendering
+        env:
+          MESA_VERSION: 26.2.5
+          MESA_SHA256: 997123ef4ce8896204ab912d5b54f19372c487ff9835bcefafa2fca23b8953c2
+        run: |
+          stage="$GITHUB_WORKSPACE/stage"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o mesa.7z \
+            "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/mesa3d-$MESA_VERSION-release-msvc.7z"
+          echo "$MESA_SHA256 *mesa.7z" | sha256sum -c -
+          7z x -omesa mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll
+          mkdir -p "$stage/mesa"
+          cp -v mesa/x64/opengl32.dll mesa/x64/libgallium_wgl.dll "$stage/mesa/"
+          git clone -q --depth 1 --branch "mesa-$MESA_VERSION" --filter=blob:none --sparse \
+            https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
+          git -C mesa-src sparse-checkout set licenses
+          notice="$stage/licenses/mesa"
+          mkdir -p "$notice"
+          cp -rv mesa-src/licenses/. "$notice/"
+          curl -fsSL -o "$notice/LLVM-LICENSE.TXT" \
+            https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/llvm/LICENSE.TXT
+          cat > "$notice/README.txt" <<EOF
+          mesa/opengl32.dll and mesa/libgallium_wgl.dll: Mesa $MESA_VERSION llvmpipe (software OpenGL).
+          Source: https://gitlab.freedesktop.org/mesa/mesa/-/tree/mesa-$MESA_VERSION
+          Binary: https://github.com/pal1000/mesa-dist-win/releases/tag/$MESA_VERSION
+            (mesa3d-$MESA_VERSION-release-msvc.7z, SHA-256 $MESA_SHA256)
+          Mesa is mostly MIT-licensed; the licenses used in Mesa are in this folder.
+          The binaries include LLVM (Apache-2.0 WITH LLVM-exception, LLVM-LICENSE.TXT).
+          Used only in CPU rendering mode (SOS_ATLAS_SOFTWARE_GL=1).
+          EOF
+
+      - name: Add kit modification notice
+        run: |
+          stage="$GITHUB_WORKSPACE/stage"
+          notice="$stage/licenses/korea-sos-atlas-kit"
+          mkdir -p "$notice"
+          cp kit/integrations/organicmaps/desktop-usability-2026.11.patch "$notice/"
+          cp kit/integrations/organicmaps/LICENSE kit/integrations/organicmaps/NOTICE "$notice/"
+          cat > "$notice/README.txt" <<EOF
+          Organic Maps desktop viewer, Korea SOS Atlas Kit modified edition.
+          Upstream: https://github.com/$OM_REPOSITORY at $OM_COMMIT (2026.11.11-39).
+          Modifications: desktop-usability-2026.11.patch in this folder (Apache-2.0).
+          Built by: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          Kit source commit: $GITHUB_SHA
+          Map data is not included; it is subject to the Organic Maps Binary Data License.
+          EOF
+
+      - name: Checksums
+        working-directory: stage
+        run: find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: organicmaps-windows-x64
+          path: stage
+          retention-days: 30
+          if-no-files-found: error
