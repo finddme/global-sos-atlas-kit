@@ -146,8 +146,8 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
         .arg(format!("--filesystem={}", root.parent().unwrap().display()));
     cmd.args([
         "--env=QT_QPA_PLATFORM=xcb",
-        "--env=LANG=ko_KR.UTF-8",
-        "--env=LANGUAGE=ko",
+        "--env=LANG=en_US.UTF-8",
+        "--env=LANGUAGE=en",
         "--command=env",
         "app.organicmaps.desktop",
     ])
@@ -183,7 +183,7 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
     .arg(viewer)
     .arg("--resources_path=/app/share/organicmaps/data")
     .arg(format!("--data_path={}", dir.join("maps").display()))
-    .arg("--lang=ko")
+    .arg("--lang=en")
     .stdin(Stdio::null())
     .stdout(output.try_clone()?)
     .stderr(output);
@@ -241,7 +241,7 @@ fn windows_command(root: &Path, dir: &Path) -> Result<(Command, PathBuf), Error>
         plain(viewer_dir.join("data"))
     ))
     .arg(format!("--data_path={}", plain(dir.join("maps"))))
-    .arg("--lang=ko")
+    .arg("--lang=en")
     .env(
         "SOS_ATLAS_REQUEST",
         crate::layout::plain(state.join("destination.json")),
@@ -391,6 +391,8 @@ mod tests {
             .map(|x| x.to_string_lossy().into_owned())
             .collect();
         assert!(args.contains(&"--unshare=network".to_owned()));
+        assert!(args.contains(&"--lang=en".to_owned()));
+        assert!(!args.iter().any(|x| x.contains("ko_KR") || x == "--lang=ko"));
         assert!(args.contains(&"app.organicmaps.desktop".to_owned()));
         assert!(!args.iter().any(|x| x.contains("llama")));
         assert!(args.iter().any(|x| x.starts_with("FONTCONFIG_FILE=")));
@@ -484,6 +486,18 @@ mod tests {
             .contains("integrity"));
         fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
+    /// Development folders must belong to this checkout: the viewer writes its
+    /// state under runtime/, and a link into another edition would write there.
+    #[test]
+    fn dev_folders_do_not_point_into_another_checkout() {
+        let base = crate::project_root().canonicalize().unwrap();
+        for name in ["dev/runtime/maps", "dev/runtime", "dev/content-library"] {
+            let p = crate::project_root().join(name);
+            if p.exists() {
+                assert!(p.canonicalize().unwrap().starts_with(&base), "{name}");
+            }
+        }
+    }
     #[test]
     fn maps_tab_hit_target() {
         let (x, _) = &tabs(0)[3];
@@ -510,7 +524,7 @@ mod tests {
         assert!(args
             .iter()
             .any(|a| a.starts_with("--data_path=") && a.ends_with("maps")));
-        assert!(args.contains(&"--lang=ko".to_owned()));
+        assert!(args.contains(&"--lang=en".to_owned()));
         let envs: Vec<_> = cmd
             .get_envs()
             .map(|(k, _)| k.to_string_lossy().into_owned())

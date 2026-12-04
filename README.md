@@ -18,7 +18,7 @@ This is not a rescue service. If official guidance is available, follow it first
 |---|---|
 | App (terminal UI, search, reading, status screen) | Works, in English |
 | Documents | None yet. Sources are being reviewed one topic at a time |
-| Maps | The viewer opens with the built-in world map. Country installation is not built yet |
+| Maps | The viewer is included with its world base map. Country installation is not built yet |
 | AI | Off in this build. Its prompts and safety policy are being rewritten in English |
 | Shelters, water points and medical facilities | Not part of this edition |
 

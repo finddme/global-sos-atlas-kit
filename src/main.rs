@@ -774,7 +774,15 @@ fn status_sections(
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| data.clone());
+    // What must stay visible on the smallest screen comes first: the licence
+    // button and the map attribution. The fixed notice is the view's top line.
     let info = vec![
+        Button("[l Open licenses folder]".into(), 18),
+        Note("Licences: LICENSING.md · LICENSES/CONTENT.md".into()),
+        // One link per line so terminals can detect and open each address.
+        Note("Map data © OpenStreetMap and Organic Maps".into()),
+        Note("https://organicmaps.app".into()),
+        Note("https://openstreetmap.org/copyright".into()),
         kv(
             None,
             "Version",
@@ -785,27 +793,18 @@ fn status_sections(
             "Location",
             layout::plain(app_dir).display().to_string(),
         ),
-        Note(
-            "This is not a rescue service. If official guidance is available, follow it first."
-                .into(),
-        ),
-        // One link per line so terminals can detect and open each address.
-        Note("Map data © OpenStreetMap and Organic Maps".into()),
-        Note("https://organicmaps.app".into()),
-        Note("https://openstreetmap.org/copyright".into()),
-        Note("Licences: LICENSING.md · LICENSES/CONTENT.md".into()),
-        Button("[l Open licenses folder]".into(), 18),
     ];
+    // Left column: Info, Content, Map. Right column: AI, Memory.
     vec![
+        Section {
+            title: " Info ",
+            color: GREY,
+            lines: info,
+        },
         Section {
             title: " AI ",
             color: YELLOW,
             lines: ai,
-        },
-        Section {
-            title: " Memory ",
-            color: 21,
-            lines: memory,
         },
         Section {
             title: " Content ",
@@ -813,28 +812,25 @@ fn status_sections(
             lines: content_lines,
         },
         Section {
+            title: " Memory ",
+            color: 21,
+            lines: memory,
+        },
+        Section {
             title: " Map ",
             color: GREEN,
             lines: map,
         },
-        Section {
-            title: " Info ",
-            color: GREY,
-            lines: info,
-        },
     ]
 }
+/// Shown at the top of the Status view at every supported size. No fixed
+/// emergency numbers: they differ by country and may not work in a disaster.
+const NOT_A_RESCUE_SERVICE: &str =
+    "This is not a rescue service. If official guidance is available, follow it first.";
 fn draw_status(f: &mut Frame, a: &mut App, w: u16, h: u16) {
     let normal = style(None);
     let muted = normal.fg(Color::Indexed(244));
-    put(
-        f,
-        2,
-        1,
-        "Kit status · updates every second · [ ] items can be clicked.",
-        w - 2,
-        muted,
-    );
+    put(f, 2, 1, NOT_A_RESCUE_SERVICE, w - 2, muted);
     put(f, 3, 0, &"─".repeat(w as usize - 1), w, muted);
     a.status_buttons.clear();
     let half = w / 2;
@@ -2525,29 +2521,62 @@ mod tests {
     }
 
     #[test]
-    fn status_view_carries_the_fixed_notice_in_english() {
+    fn status_view_always_shows_the_fixed_notice_and_the_licences_button() {
         let docs = load_fixture_docs();
         let engine =
             ai_runtime::Controller::new(PathBuf::from("/missing-sos-assets"), ai_corpus(&docs));
-        let mut app = App {
-            view: 2,
-            status: status_sections(&fixture_root(), &docs, &engine, &Default::default()),
-            ..Default::default()
-        };
-        let mut t = Terminal::new(TestBackend::new(160, 50)).unwrap();
-        t.draw(|f| draw(f, &mut app, &docs, &[], &Ai::default(), false))
-            .unwrap();
-        let text: String = t
-            .backend()
-            .buffer()
-            .content
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
-        // The sentence wraps inside its column; both halves must be on screen.
-        assert!(text.contains("This is not a rescue service."));
-        assert!(text.contains("If official guidance is available, follow it"));
-        assert!(!text.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)));
+        // A long install path wraps the Location line; nothing below it may fall off.
+        let long = env::temp_dir().join(format!(
+            "gsak-status-{}/a-rather-long-folder-name-for-the-kit/GlobalSOSAtlasKit/data/content-library",
+            std::process::id()
+        ));
+        fs::create_dir_all(&long).unwrap();
+        fs::write(long.join("approved.json"), "[]").unwrap();
+        for root in [fixture_root(), long.clone()] {
+            for (w, h) in [(90, 24), (120, 30), (160, 50)] {
+                let mut app = App {
+                    view: 2,
+                    status: status_sections(&root, &docs, &engine, &Default::default()),
+                    ..Default::default()
+                };
+                let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+                t.draw(|f| draw(f, &mut app, &docs, &[], &Ai::default(), false))
+                    .unwrap();
+                let text: String = t
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect();
+                let rows: Vec<String> = text
+                    .chars()
+                    .collect::<Vec<_>>()
+                    .chunks(w as usize)
+                    .map(|r| r.iter().collect::<String>().trim_end().to_string())
+                    .collect();
+                let at = format!("{w}x{h} {}\n{}", root.display(), rows.join("\n"));
+                assert!(
+                    text.contains(
+                        "This is not a rescue service. If official guidance is available, follow it first."
+                    ),
+                    "{at}"
+                );
+                assert!(text.contains("[l Open licenses folder]"), "{at}");
+                // The attribution may wrap in a narrow column.
+                assert!(
+                    text.contains("Map data © OpenStreetMap and Organic"),
+                    "{at}"
+                );
+                assert!(text.contains("https://organicmaps.app"), "{at}");
+                assert!(text.contains("https://openstreetmap.org/copyright"), "{at}");
+                assert!(
+                    !text.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)),
+                    "{at}"
+                );
+            }
+        }
+        fs::remove_dir_all(long.ancestors().nth(4).unwrap()).unwrap();
     }
 
     #[test]
