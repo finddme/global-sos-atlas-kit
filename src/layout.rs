@@ -19,13 +19,15 @@ fn is_content_root(p: &Path) -> bool {
 /// Finds the content library next to the executable (`data/`), or in an
 /// ancestor's `dev/` while developing. Never falls back to the build machine.
 pub fn default_content_root() -> Result<PathBuf, String> {
-    let exe =
-        std::env::current_exe().map_err(|e| format!("실행 파일 위치를 알 수 없습니다: {e}"))?;
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Cannot tell where the program file is: {e}"))?;
     let exe = plain(exe.canonicalize().unwrap_or(exe));
-    let dir = exe.parent().ok_or("실행 파일 폴더를 알 수 없습니다")?;
+    let dir = exe
+        .parent()
+        .ok_or("Cannot tell which folder the program file is in")?;
     find_content_root(dir).ok_or_else(|| {
         format!(
-            "자료 폴더를 찾지 못했습니다. 실행 파일 옆에 data/{CONTENT} 폴더가 있어야 합니다 (실행 위치: {}).",
+            "The content folder was not found. There must be a data/{CONTENT} folder next to the program file (program location: {}).",
             dir.display()
         )
     })
@@ -89,15 +91,15 @@ pub fn platform() -> String {
 fn asset(data: &Path, v: &Value, what: &str) -> Result<Asset, String> {
     let file = v["file"]
         .as_str()
-        .ok_or_else(|| format!("assets.json: {what} 파일 경로가 없습니다"))?;
+        .ok_or_else(|| format!("assets.json: the {what} has no file path"))?;
     if Path::new(file).is_absolute() || file.split(['/', '\\']).any(|c| c == "..") {
         return Err(format!(
-            "assets.json: {what} 경로는 data 폴더 안의 상대 경로여야 합니다"
+            "assets.json: the {what} path must be a relative path inside the data folder"
         ));
     }
     let sha256 = v["sha256"].as_str().unwrap_or("").to_string();
     if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(format!("assets.json: {what} SHA-256이 올바르지 않습니다"));
+        return Err(format!("assets.json: the {what} SHA-256 is not valid"));
     }
     Ok(Asset {
         path: data.join(file),
@@ -110,7 +112,9 @@ fn asset(data: &Path, v: &Value, what: &str) -> Result<Asset, String> {
 /// experiments. Does not check that files exist.
 pub fn ai_assets(data: &Path) -> Result<AiAssets, String> {
     let manifest: Value = match std::fs::read(data.join("assets.json")) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("assets.json 형식 오류: {e}"))?,
+        Ok(b) => {
+            serde_json::from_slice(&b).map_err(|e| format!("assets.json is malformed: {e}"))?
+        }
         Err(_) => Value::Null,
     };
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -133,11 +137,13 @@ pub fn ai_assets(data: &Path) -> Result<AiAssets, String> {
             Ok(a)
         };
     if manifest.is_null() && env("SOS_AI_MODEL").is_none() {
-        return Err("AI 자산 목록(assets.json)이 없습니다. AI를 쓸 수 없는 구성입니다.".into());
+        return Err(
+            "The AI asset list (assets.json) is missing. This build cannot use the AI.".into(),
+        );
     }
     let model = pick(
         &manifest["model"],
-        "모델",
+        "Model",
         "SOS_AI_MODEL",
         "SOS_AI_MODEL_SHA256",
     )?;
@@ -149,14 +155,14 @@ pub fn ai_assets(data: &Path) -> Result<AiAssets, String> {
             .map(|parts| {
                 parts
                     .iter()
-                    .map(|p| asset(data, p, "모델 조각"))
+                    .map(|p| asset(data, p, "model part"))
                     .collect::<Result<Vec<_>, _>>()
             })
             .transpose()?
             .unwrap_or_default()
     };
     let entry = &manifest["engine"][platform()];
-    let what = format!("{} 추론 엔진", platform());
+    let what = format!("{} inference engine", platform());
     let engine = pick(entry, &what, "SOS_LLAMA_SERVER", "SOS_LLAMA_SERVER_SHA256")?;
     // An overridden engine has its own libraries; the manifest's list would not match.
     let engine_libs = if env("SOS_LLAMA_SERVER").is_some() {
@@ -186,7 +192,7 @@ pub fn ai_assets(data: &Path) -> Result<AiAssets, String> {
     })
 }
 
-pub const AI_PACK_MISSING: &str = "AI 추가팩이 없습니다. 배포 페이지(Releases)에서 AI 추가팩 zip 2개(ai-pack-1, ai-pack-2)를 받아 다운로드 폴더나 이 키트 폴더에 두고 p를 누르면 앱이 설치합니다. 자료 검색·대피시설·지도는 그대로 쓸 수 있습니다.";
+pub const AI_PACK_MISSING: &str = "The AI add-on pack is not installed. Download the two AI pack zips (ai-pack-1, ai-pack-2) from the Releases page into your Downloads folder or the GlobalSOSAtlasKit folder, then press p again.";
 
 /// The manifest is readable but some model or engine file is not there yet:
 /// the AI pack can be installed from its zips (see `ai_pack`).
@@ -210,7 +216,7 @@ pub fn ai_unavailable_reason(data: &Path) -> Option<String> {
         }
         Ok(a) if !a.engine.path.is_file() || a.engine_libs.iter().any(|l| !l.path.is_file()) => {
             Some(format!(
-            "이 운영체제({})용 추론 엔진이 없습니다. 자료 검색과 열람은 그대로 사용할 수 있습니다.",
+            "There is no inference engine for this operating system ({}). Searching and reading documents still work.",
             platform()
         ))
         }
@@ -278,17 +284,21 @@ mod tests {
         fs::write(data.join("models/m.gguf"), "x").unwrap();
         assert_eq!(ai_unavailable_reason(&data).unwrap(), AI_PACK_MISSING);
         fs::write(data.join("models/m-2.gguf"), "x").unwrap();
-        assert!(ai_unavailable_reason(&data).unwrap().contains("추론 엔진"));
+        assert!(ai_unavailable_reason(&data)
+            .unwrap()
+            .contains("inference engine"));
         fs::create_dir_all(data.join("runtime")).unwrap();
         fs::write(data.join("runtime/e"), "x").unwrap();
         assert_eq!(a.engine_libs[0].path, data.join("runtime/l.dll"));
-        assert!(ai_unavailable_reason(&data).unwrap().contains("추론 엔진"));
+        assert!(ai_unavailable_reason(&data)
+            .unwrap()
+            .contains("inference engine"));
         fs::write(data.join("runtime/l.dll"), "x").unwrap();
         assert_eq!(ai_unavailable_reason(&data), None);
 
         let bad = serde_json::json!({"model": {"file": "../m", "sha256": h}});
         fs::write(data.join("assets.json"), bad.to_string()).unwrap();
-        assert!(ai_assets(&data).unwrap_err().contains("상대 경로"));
+        assert!(ai_assets(&data).unwrap_err().contains("relative path"));
         fs::remove_dir_all(data).unwrap();
     }
 

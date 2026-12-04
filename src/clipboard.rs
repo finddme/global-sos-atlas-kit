@@ -7,7 +7,7 @@ use std::io::{self, Write};
 /// Returns how the text was copied, or an error when no method worked.
 pub fn copy(text: &str) -> Result<&'static str, String> {
     if text.trim().is_empty() {
-        return Err("복사할 내용이 없습니다".into());
+        return Err("nothing to copy".into());
     }
     match native(text) {
         Ok(how) => Ok(how),
@@ -16,7 +16,7 @@ pub fn copy(text: &str) -> Result<&'static str, String> {
             // (Windows Terminal, iTerm2, kitty, xterm with allowWindowOps)
             // honour it; others ignore it silently.
             osc52(text).map_err(|o| format!("{e}; {o}"))?;
-            Ok("터미널 클립보드 요청(OSC 52)")
+            Ok("terminal clipboard request (OSC 52)")
         }
     }
 }
@@ -57,26 +57,26 @@ fn native(text: &str) -> Result<&'static str, String> {
         .collect();
     unsafe {
         if OpenClipboard(std::ptr::null_mut()) == 0 {
-            return Err("클립보드를 열 수 없습니다".into());
+            return Err("cannot open the clipboard".into());
         }
         let result = (|| {
             EmptyClipboard();
             let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
             if mem.is_null() {
-                return Err("메모리 할당 실패".to_string());
+                return Err("memory allocation failed".to_string());
             }
             let dst = GlobalLock(mem) as *mut u16;
             if dst.is_null() {
                 GlobalFree(mem);
-                return Err("메모리 잠금 실패".to_string());
+                return Err("memory lock failed".to_string());
             }
             std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
             GlobalUnlock(mem);
             if SetClipboardData(CF_UNICODETEXT, mem).is_null() {
                 GlobalFree(mem);
-                return Err("클립보드에 쓰지 못했습니다".to_string());
+                return Err("could not write to the clipboard".to_string());
             }
-            Ok("Windows 클립보드")
+            Ok("Windows clipboard")
         })();
         CloseClipboard();
         result
@@ -105,9 +105,9 @@ fn native(text: &str) -> Result<&'static str, String> {
     }
     if cfg!(target_os = "macos") {
         return if pipe("pbcopy", &[], text.as_bytes()) {
-            Ok("macOS 클립보드")
+            Ok("macOS clipboard")
         } else {
-            Err("pbcopy 실패".into())
+            Err("pbcopy failed".into())
         };
     }
     if std::env::var_os("WSL_DISTRO_NAME").is_some() {
@@ -121,22 +121,22 @@ fn native(text: &str) -> Result<&'static str, String> {
             &["-NoProfile", "-NonInteractive", "-Command", script],
             input.as_bytes(),
         ) {
-            return Ok("Windows 클립보드(WSL)");
+            return Ok("Windows clipboard (WSL)");
         }
     }
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     if wayland && pipe("wl-copy", &[], text.as_bytes()) {
-        return Ok("클립보드(wl-copy)");
+        return Ok("clipboard (wl-copy)");
     }
     if std::env::var_os("DISPLAY").is_some() {
         if pipe("xclip", &["-selection", "clipboard"], text.as_bytes()) {
-            return Ok("클립보드(xclip)");
+            return Ok("clipboard (xclip)");
         }
         if pipe("xsel", &["--clipboard", "--input"], text.as_bytes()) {
-            return Ok("클립보드(xsel)");
+            return Ok("clipboard (xsel)");
         }
     }
-    Err("이 환경의 클립보드 도구를 찾지 못했습니다".into())
+    Err("no clipboard tool was found in this environment".into())
 }
 
 #[cfg(test)]

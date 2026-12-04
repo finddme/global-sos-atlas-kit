@@ -88,7 +88,7 @@ mod tests {
     fn status_lists_no_facility_counts() {
         let text = report(&crate::test_support::fixture_root()).unwrap();
         assert!(text.contains("3 source(s), 3 document(s)"));
-        for word in ["시설", "shelter", "Shelter", "급수", "응급의료", "facilit"] {
+        for word in ["shelter", "Shelter", "facilit", "Facilit"] {
             assert!(!text.contains(word), "{word}");
         }
     }

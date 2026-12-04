@@ -215,7 +215,7 @@ fn read_at(f: &mut fs::File, at: u64, len: usize) -> io::Result<Vec<u8>> {
 }
 
 fn entries(f: &mut fs::File) -> Result<Vec<Entry>, String> {
-    let bad = || "zip 형식이 아닙니다".to_string();
+    let bad = || "not a zip file".to_string();
     let len = f.metadata().map_err(|e| e.to_string())?.len();
     let tail_len = len.min(22 + 65535) as usize;
     let tail = read_at(f, len - tail_len as u64, tail_len).map_err(|_| bad())?;
@@ -259,7 +259,7 @@ fn entries(f: &mut fs::File) -> Result<Vec<Entry>, String> {
             return Err(bad());
         }
         if flags & 1 != 0 {
-            return Err("암호가 걸린 zip은 풀 수 없습니다".into());
+            return Err("password-protected zips cannot be unpacked".into());
         }
         let mut e = Entry {
             name: String::from_utf8_lossy(&cd[p + 46..p + 46 + nlen]).into_owned(),
@@ -328,7 +328,7 @@ fn extract(
 ) -> Result<String, String> {
     let local = read_at(f, e.offset, 30).map_err(|e| e.to_string())?;
     if u32le(&local, 0) != 0x0403_4b50 {
-        return Err("zip 형식이 아닙니다".into());
+        return Err("not a zip file".into());
     }
     let data = e.offset + 30 + u16le(&local, 26) as u64 + u16le(&local, 28) as u64;
     f.seek(SeekFrom::Start(data)).map_err(|e| e.to_string())?;
@@ -380,20 +380,20 @@ fn extract(
                 match r.status {
                     Ok(MZStatus::StreamEnd) => break,
                     Ok(_) if eof && r.bytes_written == 0 && r.bytes_consumed == 0 => {
-                        return Err("zip 데이터가 중간에 끊겼습니다".into())
+                        return Err("the zip data ends too early".into())
                     }
                     Ok(_) => {}
                     // BufError: needs more input or output space; loop again.
                     Err(miniz_oxide::MZError::Buf) if !eof || r.bytes_written > 0 => {}
-                    Err(_) => return Err("zip 데이터가 손상되었습니다".into()),
+                    Err(_) => return Err("the zip data is damaged".into()),
                 }
             }
         }
-        m => return Err(format!("지원하지 않는 zip 압축 방식({m})입니다")),
+        m => return Err(format!("unsupported zip compression method ({m})")),
     }
     out.flush().map_err(|e| e.to_string())?;
     if written != e.usize || crc != e.crc {
-        return Err("zip 데이터가 손상되었습니다".into());
+        return Err("the zip data is damaged".into());
     }
     Ok(format!("{:x}", sha.finalize()))
 }
@@ -454,7 +454,7 @@ pub fn install(
         let rel = a
             .path
             .strip_prefix(data)
-            .map_err(|_| "AI 파일 경로가 data 폴더 밖을 가리킵니다".to_string())?
+            .map_err(|_| "An AI file path points outside the data folder".to_string())?
             .to_string_lossy()
             .replace('\\', "/");
         expected.insert(rel, a.sha256.to_lowercase());
@@ -469,7 +469,7 @@ pub fn install(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let mut f = fs::File::open(zip).map_err(|e| format!("{name}을(를) 열 수 없습니다: {e}"))?;
+        let mut f = fs::File::open(zip).map_err(|e| format!("Cannot open {name}: {e}"))?;
         for e in entries(&mut f).map_err(|e| format!("{name}: {e}"))? {
             if e.name.ends_with('/') {
                 continue;
@@ -477,12 +477,12 @@ pub fn install(
             let rel = e.name.strip_prefix(PREFIX).unwrap_or("").to_string();
             if !safe_rel(&rel) || !(expected.contains_key(&rel) || is_notice(&rel)) {
                 return Err(format!(
-                    "{name}에 AI 추가팩에 없어야 할 파일이 있습니다({}). 배포 페이지에서 받은 zip인지 확인하세요.",
+                    "{name} holds a file that does not belong in an AI pack ({}). Check that the zip came from the Releases page.",
                     e.name
                 ));
             }
             if !seen.insert(rel.clone()) {
-                return Err(format!("{name}: 같은 파일이 두 번 들어 있습니다({rel})"));
+                return Err(format!("{name}: the same file appears twice ({rel})"));
             }
             plan.push((i, e, rel));
         }
@@ -490,7 +490,7 @@ pub fn install(
     }
     if let Some(missing) = expected.keys().find(|k| !seen.contains(*k)) {
         return Err(format!(
-            "AI 추가팩 zip에 {missing}이(가) 없습니다. 이 앱과 같은 버전의 AI 추가팩 2개(ai-pack-1, ai-pack-2)인지 확인하세요."
+            "The AI pack zips do not contain {missing}. Check that both AI packs (ai-pack-1, ai-pack-2) are the same version as this app."
         ));
     }
 
@@ -501,7 +501,7 @@ pub fn install(
         let need = total + (64 << 20);
         if free < need {
             return Err(format!(
-                "저장 공간이 부족합니다. 설치에 {}가 필요한데 남은 공간은 {}입니다. 공간을 비우거나 여유가 있는 드라이브로 키트 폴더를 옮긴 뒤 다시 p를 누르세요.",
+                "Not enough free space. Installing needs {} and {} is free. Free up space or move the kit folder to a drive with more room, then press p again.",
                 gb(need),
                 gb(free)
             ));
@@ -510,7 +510,8 @@ pub fn install(
 
     let staging = Staging(data.join(STAGING));
     let _ = fs::remove_dir_all(&staging.0);
-    fs::create_dir_all(&staging.0).map_err(|e| format!("임시 폴더를 만들 수 없습니다: {e}"))?;
+    fs::create_dir_all(&staging.0)
+        .map_err(|e| format!("Cannot create the temporary folder: {e}"))?;
     let mut done = 0u64;
     progress(0, total);
     for (i, e, rel) in &plan {
@@ -533,15 +534,13 @@ pub fn install(
             if err == "Cancelled" {
                 err
             } else {
-                format!(
-                    "{zip_name}을(를) 푸는 중 문제가 생겼습니다: {err}. zip을 다시 받아 주세요."
-                )
+                format!("Unpacking {zip_name} failed: {err}. Download the zip again.")
             }
         })?;
         if let Some(want) = expected.get(rel) {
             if &sha != want {
                 return Err(format!(
-                    "{zip_name}의 {rel} 해시가 이 앱의 목록(assets.json)과 다릅니다. 이 앱과 같은 버전의 AI 추가팩을 다시 받아 주세요."
+                    "The hash of {rel} in {zip_name} differs from this app's list (assets.json). Download the AI pack that matches this app's version."
                 ));
             }
         }
@@ -555,10 +554,9 @@ pub fn install(
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         if target.exists() {
-            fs::remove_file(&target).map_err(|e| format!("{rel}을(를) 바꿀 수 없습니다: {e}"))?;
+            fs::remove_file(&target).map_err(|e| format!("Cannot replace {rel}: {e}"))?;
         }
-        fs::rename(staging.0.join(rel), &target)
-            .map_err(|e| format!("{rel}을(를) 옮길 수 없습니다: {e}"))?;
+        fs::rename(staging.0.join(rel), &target).map_err(|e| format!("Cannot move {rel}: {e}"))?;
         if let Some(sha) = expected.get(rel) {
             placed.push((target, sha.clone()));
         }
@@ -803,7 +801,7 @@ mod tests {
             ],
         );
         let err = install(&data, &[z1.clone(), z2.clone()], &no, &mut |_, _| {}).unwrap_err();
-        assert!(err.contains("해시"), "{err}");
+        assert!(err.contains("hash"), "{err}");
         assert!(!data.join("models").exists() && !data.join(STAGING).exists());
 
         // An extra program next to the engine is refused before writing.

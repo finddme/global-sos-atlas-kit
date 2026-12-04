@@ -259,7 +259,7 @@ struct Ai {
     #[serde(default)]
     seq: u64,
 }
-const AI_OFF_TEXT: &str = "AI가 꺼져 있습니다. 아래 질문칸에 질문을 쓰고 Enter를 누르면 AI를 켜고, 준비되는 대로 답합니다. 자료 검색과 열람에는 AI가 필요 없습니다.";
+const AI_OFF_TEXT: &str = "AI is off. Type a question in the box below and press Enter: the AI turns on and answers when it is ready. Searching and reading documents do not need the AI.";
 fn str_width(s: &str) -> u16 {
     s.chars().map(|c| c.width().unwrap_or(0) as u16).sum()
 }
@@ -268,13 +268,13 @@ fn ai_buttons(phase: &str, sources: usize, asked: bool, shown: usize) -> Vec<(u1
     let mut labels = if phase == "CONFIRM_MEMORY" {
         // Two real buttons: the AI on/off button would cancel this question.
         vec![
-            ("[Enter 그래도 켜기]".to_string(), 12u8),
-            ("[Esc 취소]".to_string(), 13),
+            ("[Enter Turn on anyway]".to_string(), 12u8),
+            ("[Esc Cancel]".to_string(), 13),
         ]
     } else if phase == "CONFIRM_INSTALL" {
         vec![
-            ("[Enter 설치]".to_string(), 12u8),
-            ("[Esc 취소]".to_string(), 13),
+            ("[Enter Install]".to_string(), 12u8),
+            ("[Esc Cancel]".to_string(), 13),
         ]
     } else {
         vec![(ai_button(phase).to_string(), 8u8)]
@@ -282,10 +282,10 @@ fn ai_buttons(phase: &str, sources: usize, asked: bool, shown: usize) -> Vec<(u1
     if sources > 0 {
         // One source opens per press; the label shows which one is open.
         let _ = shown;
-        labels.push((format!("[s 근거 원문 보기 · {sources}건]"), 10));
+        labels.push((format!("[s View sources · {sources}]"), 10));
     }
     if asked && matches!(phase, "READY" | "OFF" | "ERROR") {
-        labels.push(("[c 답변 복사]".into(), 11));
+        labels.push(("[c Copy answer]".into(), 11));
     }
     let mut x = 0;
     labels
@@ -299,12 +299,12 @@ fn ai_buttons(phase: &str, sources: usize, asked: bool, shown: usize) -> Vec<(u1
 }
 fn ai_button(phase: &str) -> &'static str {
     match phase {
-        "" | "OFF" | "ERROR" => "[p AI 켜기]",
-        "UNAVAILABLE" => "[p AI 사용 불가 · 이유]",
-        "STARTING" | "INSTALLED" => "[p 켜는 중 · 취소]",
-        "INSTALLING" => "[p 설치 취소]",
-        "STOPPING" => "[끄는 중…]",
-        _ => "[p AI 끄기]",
+        "" | "OFF" | "ERROR" => "[p Turn AI on]",
+        "UNAVAILABLE" => "[p AI unavailable · why]",
+        "STARTING" | "INSTALLED" => "[p Starting · cancel]",
+        "INSTALLING" => "[p Cancel install]",
+        "STOPPING" => "[Turning off…]",
+        _ => "[p Turn AI off]",
     }
 }
 /// Sends the typed question, starting the AI first when it is off. The
@@ -325,40 +325,50 @@ fn send_question(a: &mut App, engine: &mut ai_runtime::Controller) {
                 "CONFIRM_INSTALL" => {
                     a.ai_pending = Some(q);
                     a.notice =
-                        "AI 추가팩 zip을 찾았습니다. Enter를 누르면 설치하고 질문을 보냅니다."
+                        "Found the AI pack zips. Press Enter to install them and send the question."
                             .into();
                 }
                 "STARTING" => {
                     a.ai_pending = Some(q);
-                    a.notice = "AI를 켜는 중입니다. 준비되면 질문을 보냅니다.".into();
+                    a.notice = "Turning the AI on. The question is sent when it is ready.".into();
                 }
                 "UNAVAILABLE" => {
-                    a.notice = "AI를 쓸 수 없습니다. AI 답변 칸의 이유를 확인하세요.".into()
+                    a.notice =
+                        "The AI is not available. See the reason in the AI answer panel.".into()
                 }
                 "CONFIRM_MEMORY" => {
                     a.ai_pending = Some(q);
                     a.notice =
-                        "메모리가 부족합니다. y를 누르면 그래도 켜고 질문을 보냅니다.".into();
+                        "Memory is low. Press y to turn the AI on anyway and send the question."
+                            .into();
                 }
                 "ERROR" => {
-                    a.notice = "AI를 켜지 못했습니다. AI 답변 칸의 안내를 확인하세요.".into()
+                    a.notice =
+                        "The AI could not be turned on. See the note in the AI answer panel.".into()
                 }
-                _ => a.notice = "AI를 정리하는 중입니다. 잠시 후 다시 보내세요.".into(),
+                _ => {
+                    a.notice =
+                        "The AI is shutting down. Send the question again in a moment.".into()
+                }
             }
         }
         "CONFIRM_INSTALL" => {
             a.ai_pending = Some(q);
-            a.notice = "Enter를 누르면 AI 추가팩을 설치하고 질문을 보냅니다.".into();
+            a.notice = "Press Enter to install the AI pack and send the question.".into();
         }
         "INSTALLING" | "INSTALLED" => {
             a.ai_pending = Some(q);
-            a.notice = "AI 추가팩을 설치하는 중입니다. 끝나고 AI가 켜지면 질문을 보냅니다.".into();
+            a.notice = "Installing the AI pack. The question is sent once the AI is on.".into();
         }
         "CONFIRM_MEMORY" => {
             a.ai_pending = Some(q);
-            a.notice = "메모리가 부족합니다. y를 누르면 그래도 켜고 질문을 보냅니다.".into();
+            a.notice =
+                "Memory is low. Press y to turn the AI on anyway and send the question.".into();
         }
-        _ => a.notice = "이전 질문을 처리하는 중입니다. 끝난 뒤 다시 보내세요.".into(),
+        _ => {
+            a.notice =
+                "Still working on the previous question. Send this one when it is done.".into()
+        }
     }
 }
 /// `c`: the AI answer in the AI pane, otherwise the open document.
@@ -372,12 +382,12 @@ fn copy_current(a: &mut App, docs: &[Doc], ai_raw: &str) {
             d.title, d.source, d.display_body, d.record
         )
     } else {
-        a.notice = "복사할 답변이나 열린 문서가 없습니다.".into();
+        a.notice = "There is no answer or open document to copy.".into();
         return;
     };
     a.notice = match clipboard::copy(&text) {
-        Ok(how) => format!("복사했습니다 · {how}"),
-        Err(e) => format!("복사하지 못했습니다: {e}"),
+        Ok(how) => format!("Copied · {how}"),
+        Err(e) => format!("Could not copy: {e}"),
     };
 }
 fn tabs(view: u8) -> Vec<(u16, String)> {
@@ -491,12 +501,7 @@ fn show_source(a: &mut App, docs: &[Doc], k: usize) {
     a.ai_source_shown = k + 1;
     a.opened = Some(a.collection[k]);
     a.collection_opened = a.opened;
-    a.notice = format!(
-        "근거 원문 [{}]/{} · {}",
-        k + 1,
-        n,
-        docs[a.collection[k]].title
-    );
+    a.notice = format!("Source [{}]/{} · {}", k + 1, n, docs[a.collection[k]].title);
 }
 enum StatusLine {
     /// Muted explanatory text.
@@ -546,18 +551,18 @@ fn status_sections(
     );
     if installing {
         let state = match engine.status.phase.as_str() {
-            "CONFIRM_INSTALL" => "AI 추가팩 설치할지 묻는 중",
-            _ => "AI 추가팩 설치 중",
+            "CONFIRM_INSTALL" => "Asking whether to install the AI pack",
+            _ => "Installing the AI pack",
         };
-        ai.push(kv(Some(YELLOW), "상태", state.into()));
-        // First line only: "zip 2개를 찾았습니다." or the progress line.
+        ai.push(kv(Some(YELLOW), "State", state.into()));
+        // First line only: the "found the zips" line or the progress line.
         let first = engine.status.text.lines().next().unwrap_or("").trim();
         ai.push(Note(first.to_owned()));
         ai.push(Note(
-            "설치·취소: 상단 \"2 Show AI\"에서 조작할 수 있습니다.".into(),
+            "Install or cancel from \"2 Show AI\" at the top.".into(),
         ));
     } else if let Some(reason) = &engine.unavailable {
-        ai.push(kv(Some(GREY), "상태", "사용할 수 없음".into()));
+        ai.push(kv(Some(GREY), "State", "Not available".into()));
         ai.push(Note(if engine.status.phase == "UNAVAILABLE" {
             engine.status.text.clone()
         } else {
@@ -566,19 +571,23 @@ fn status_sections(
     } else {
         let phase = engine.status.phase.as_str();
         let (color, state) = match phase {
-            "" | "OFF" => (GREY, "꺼짐"),
-            "READY" => (GREEN, "켜짐 (질문할 수 있음)"),
-            "STARTING" => (YELLOW, "켜는 중"),
-            "SEARCHING" | "ANSWERING" => (GREEN, "답변 중"),
-            "STOPPING" => (YELLOW, "끄는 중"),
-            "CONFIRM_MEMORY" => (YELLOW, "켤지 묻는 중"),
-            "ERROR" => (RED, "켜지 못했거나 멈춤"),
+            "" | "OFF" => (GREY, "Off"),
+            "READY" => (GREEN, "On (ready for questions)"),
+            "STARTING" => (YELLOW, "Starting"),
+            "SEARCHING" | "ANSWERING" => (GREEN, "Answering"),
+            "STOPPING" => (YELLOW, "Turning off"),
+            "CONFIRM_MEMORY" => (YELLOW, "Asking whether to turn on"),
+            "ERROR" => (RED, "Failed to start or stopped"),
             other => (GREY, other),
         };
-        ai.push(kv(Some(color), "상태", state.into()));
+        ai.push(kv(Some(color), "State", state.into()));
         ai.push(match engine_proc {
-            Some((pid, _)) => kv(Some(GREEN), "AI 엔진", format!("실행 중 · 프로세스 {pid}")),
-            None => kv(Some(GREY), "AI 엔진", "종료됨 (모델 메모리 해제됨)".into()),
+            Some((pid, _)) => kv(Some(GREEN), "AI engine", format!("Running · process {pid}")),
+            None => kv(
+                Some(GREY),
+                "AI engine",
+                "Stopped (model memory released)".into(),
+            ),
         });
         if let Ok(assets) = layout::ai_assets(&data) {
             let name = assets
@@ -595,9 +604,9 @@ fn status_sections(
             let parts = 1 + assets.model_parts.len();
             ai.push(kv(
                 None,
-                "모델",
+                "Model",
                 if parts > 1 {
-                    format!("{name} ({parts}조각)")
+                    format!("{name} ({parts} parts)")
                 } else {
                     name.to_owned()
                 },
@@ -605,17 +614,17 @@ fn status_sections(
         }
         let mem = ai_runtime::available_memory_kib();
         ai.push(match (engine_proc.is_some(), mem) {
-            (true, _) => kv(Some(GREEN), "지금", "켜져 있음".into()),
+            (true, _) => kv(Some(GREEN), "Now", "On".into()),
             (false, Some(m)) => kv(
                 Some(level_color(m)),
-                "지금 켜면",
+                "If turned on now",
                 match ai_runtime::memory_level(Some(m)) {
-                    ai_runtime::MemoryLevel::Enough => "바로 켜집니다".into(),
-                    ai_runtime::MemoryLevel::Low(_) => "확인을 묻습니다 (느려질 수 있음)".into(),
-                    ai_runtime::MemoryLevel::TooLow(_) => "메모리가 부족해 켤 수 없습니다".into(),
+                    ai_runtime::MemoryLevel::Enough => "Starts right away".into(),
+                    ai_runtime::MemoryLevel::Low(_) => "Asks first (may be slow)".into(),
+                    ai_runtime::MemoryLevel::TooLow(_) => "Not enough memory to start".into(),
                 },
             ),
-            (false, None) => kv(None, "지금 켜면", "메모리를 확인할 수 없음".into()),
+            (false, None) => kv(None, "If turned on now", "Memory cannot be checked".into()),
         });
         if matches!(phase, "CONFIRM_MEMORY" | "ERROR") {
             let detail = engine.status.text.replace('\n', " ");
@@ -627,9 +636,9 @@ fn status_sections(
                 .to_owned();
             ai.push(Note(detail));
         }
-        ai.push(Note("인터넷 연결 없이 동작하는 AI입니다.".into()));
+        ai.push(Note("This AI works without an internet connection.".into()));
         ai.push(Note(
-            "켜기·끄기: 상단 \"2 Show AI\"에서 조작할 수 있습니다.".into(),
+            "Turn it on or off from \"2 Show AI\" at the top.".into(),
         ));
     }
 
@@ -641,8 +650,8 @@ fn status_sections(
         (Some(av), Some(t)) if t > 0 => {
             memory.push(kv(
                 None,
-                "사용 가능",
-                format!("{} / 전체 {}", ai_runtime::gib(av), ai_runtime::gib(t)),
+                "Available",
+                format!("{} of {}", ai_runtime::gib(av), ai_runtime::gib(t)),
             ));
             memory.push(Bar(
                 av as f64 / t as f64,
@@ -651,29 +660,29 @@ fn status_sections(
                     (
                         ai_runtime::MEMORY_MINIMUM_KIB as f64 / t as f64,
                         format!(
-                            "AI 최소 {}",
+                            "AI minimum {}",
                             ai_runtime::gib(ai_runtime::MEMORY_MINIMUM_KIB)
                         ),
                     ),
                     (
                         ai_runtime::MEMORY_RECOMMENDED_KIB as f64 / t as f64,
                         format!(
-                            "AI 권장 {}",
+                            "AI recommended {}",
                             ai_runtime::gib(ai_runtime::MEMORY_RECOMMENDED_KIB)
                         ),
                     ),
                 ],
             ));
         }
-        (Some(av), _) => memory.push(kv(None, "사용 가능", ai_runtime::gib(av))),
-        _ => memory.push(kv(None, "사용 가능", "확인할 수 없음".into())),
+        (Some(av), _) => memory.push(kv(None, "Available", ai_runtime::gib(av))),
+        _ => memory.push(kv(None, "Available", "Cannot be checked".into())),
     }
     if let (Some(lo), Some(hi)) = (history.iter().min(), history.iter().max()) {
         memory.push(kv(
             None,
-            "최근 1분",
+            "Last minute",
             format!(
-                "사용 가능 메모리 변화 · 최저 {} · 최고 {}",
+                "Available memory · low {} · high {}",
                 ai_runtime::gib(*lo),
                 ai_runtime::gib(*hi)
             ),
@@ -685,13 +694,13 @@ fn status_sections(
     memory.push(match engine_proc {
         Some((_, Some(m))) => kv(
             Some(GREEN),
-            "AI 엔진",
-            format!("{} 사용 중", ai_runtime::gib(m)),
+            "AI engine",
+            format!("Using {}", ai_runtime::gib(m)),
         ),
-        Some((_, None)) => kv(Some(GREEN), "AI 엔진", "실행 중".into()),
-        None => kv(Some(GREY), "AI 엔진", "메모리 사용 없음".into()),
+        Some((_, None)) => kv(Some(GREEN), "AI engine", "Running".into()),
+        None => kv(Some(GREY), "AI engine", "Not using memory".into()),
     });
-    memory.push(Note("AI는 답할 때 약 1.6GB를 씁니다.".into()));
+    memory.push(Note("The AI uses about 1.6 GB while answering.".into()));
 
     // Content
     let content_lines = vec![
@@ -710,35 +719,35 @@ fn status_sections(
         if !m.supported {
             kv(
                 Some(GREY),
-                "지도 프로그램",
-                "이 운영체제에서는 지원하지 않음".into(),
+                "Map viewer",
+                "Not supported on this operating system".into(),
             )
         } else if m.installed {
             kv(
                 Some(GREEN),
-                "지도 프로그램",
-                "있음 (Organic Maps 사용성 개선판)".into(),
+                "Map viewer",
+                "Installed (Organic Maps, modified for usability)".into(),
             )
         } else {
-            kv(Some(GREY), "지도 프로그램", "없음".into())
+            kv(Some(GREY), "Map viewer", "None".into())
         },
         kv(
             None,
-            "지도 파일",
+            "Map files",
             m.version
-                .map(|v| format!("대한민국 {v}판"))
-                .unwrap_or_else(|| "없음".into()),
+                .map(|v| format!("Edition {v}"))
+                .unwrap_or_else(|| "None".into()),
         ),
         if m.cpu {
             kv(
                 Some(YELLOW),
-                "그리기",
-                "CPU 렌더링 (그래픽 드라이버 문제 기록)".into(),
+                "Rendering",
+                "CPU (a graphics driver problem was recorded)".into(),
             )
         } else {
-            kv(Some(GREEN), "그리기", "그래픽 카드".into())
+            kv(Some(GREEN), "Rendering", "Graphics card".into())
         },
-        kv(Some(GREEN), "인터넷", "쓰지 않음 (오프라인 모드)".into()),
+        kv(Some(GREEN), "Internet", "Not used (offline mode)".into()),
     ];
     if m.cpu {
         map.push(Button("[g Use graphics card]".into(), 17));
@@ -752,16 +761,23 @@ fn status_sections(
     let info = vec![
         kv(
             None,
-            "버전",
+            "Version",
             format!("Global SOS Atlas Kit v{}", env!("CARGO_PKG_VERSION")),
         ),
-        kv(None, "위치", layout::plain(app_dir).display().to_string()),
-        Note("구조 요청 서비스가 아닙니다. 공식 안내가 있으면 그 안내를 먼저 따르세요.".into()),
+        kv(
+            None,
+            "Location",
+            layout::plain(app_dir).display().to_string(),
+        ),
+        Note(
+            "This is not a rescue service. If official guidance is available, follow it first."
+                .into(),
+        ),
         // One link per line so terminals can detect and open each address.
         Note("Map data © OpenStreetMap and Organic Maps".into()),
         Note("https://organicmaps.app".into()),
         Note("https://openstreetmap.org/copyright".into()),
-        Note("라이선스: LICENSING.md · LICENSES/CONTENT.md".into()),
+        Note("Licences: LICENSING.md · LICENSES/CONTENT.md".into()),
         Button("[l Open licenses folder]".into(), 18),
     ];
     vec![
@@ -799,7 +815,7 @@ fn draw_status(f: &mut Frame, a: &mut App, w: u16, h: u16) {
         f,
         2,
         1,
-        "키트 상태 · 1초마다 갱신 · [ ] 단추는 누를 수 있습니다.",
+        "Kit status · updates every second · [ ] items can be clicked.",
         w - 2,
         muted,
     );
@@ -903,7 +919,7 @@ fn draw_status(f: &mut Frame, a: &mut App, w: u16, h: u16) {
                             f,
                             y + 1,
                             x,
-                            &format!("흰 눈금 = {}", legend.join(" · ")),
+                            &format!("White marks = {}", legend.join(" · ")),
                             bw,
                             muted,
                         );
@@ -929,7 +945,7 @@ fn draw_status(f: &mut Frame, a: &mut App, w: u16, h: u16) {
                             f,
                             y + 1,
                             x,
-                            "1초에 한 칸 · 초록 충분 · 노랑 확인 · 빨강 부족",
+                            "One cell per second · green enough · yellow check · red low",
                             sw as u16,
                             muted,
                         );
@@ -989,7 +1005,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             format!(" AI {}", ai.phase)
         } else {
             if ai.phase == "UNAVAILABLE" {
-                " AI 사용 불가 [p: 이유]".into()
+                " AI unavailable [p: why]".into()
             } else if ai.phase.is_empty() || ai.phase == "OFF" {
                 " AI OFF [p: AI ON]".into()
             } else if ai.phase == "ERROR" {
@@ -1186,7 +1202,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             split,
             2,
             &format!(
-                " 근거 원문 모음 · {}/{n} · {}–{}/{}줄 ",
+                " Sources · {}/{n} · lines {}–{}/{} ",
                 current + 1,
                 a.offset + 1,
                 (a.offset + visible).min(body.len()),
@@ -1290,7 +1306,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
         };
         let range = if lines.len() > max {
             format!(
-                " · {}–{}/{}줄",
+                " · lines {}–{}/{}",
                 skip + 1,
                 (skip + max).min(lines.len()),
                 lines.len()
@@ -1302,7 +1318,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             f,
             split,
             half + 2,
-            &format!(" AI 답변 / {phase}{range} "),
+            &format!(" AI answer / {phase}{range} "),
             pw,
             style(Some(21)),
         );
@@ -1335,9 +1351,9 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             );
         }
         let question = if a.ai_editing {
-            format!(" 질문 > {}▏", a.ai_draft)
+            format!(" Ask > {}▏", a.ai_draft)
         } else {
-            " 질문 > 여기를 클릭하거나 [a]를 누르고 질문을 입력하세요".into()
+            " Ask > click here or press [a], then type a question".into()
         };
         put(
             f,
@@ -1357,7 +1373,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
                 muted,
             )
         } else if a.ai_editing {
-            put(f, h - 2, half + 2, "[Enter] 보내기 · [Esc] 닫기", pw, muted)
+            put(f, h - 2, half + 2, "[Enter] Send · [Esc] Close", pw, muted)
         }
     }
     put(f, h - 1, 1, &a.notice, w - 3, normal);
@@ -1522,7 +1538,7 @@ fn licenses_dir(content: &Path) -> PathBuf {
 }
 fn open_folder(path: &Path) -> String {
     if !path.is_dir() {
-        return format!("폴더가 없습니다: {}", path.display());
+        return format!("Folder not found: {}", path.display());
     }
     let opener = if cfg!(windows) {
         "explorer"
@@ -1538,8 +1554,8 @@ fn open_folder(path: &Path) -> String {
         .stderr(Stdio::null())
         .spawn()
     {
-        Ok(_) => format!("폴더를 열었습니다: {}", path.display()),
-        Err(e) => format!("폴더를 열지 못했습니다({e}): {}", path.display()),
+        Ok(_) => format!("Opened the folder: {}", path.display()),
+        Err(e) => format!("Could not open the folder ({e}): {}", path.display()),
     }
 }
 fn open_pdf(d: &Doc, _pdf: &Path) -> String {
@@ -1662,7 +1678,10 @@ fn ai_check_run(
                 return Ok(start.elapsed().as_millis());
             }
             if start.elapsed() > Duration::from_secs(secs) {
-                return Err(format!("{phase} 대기 시간 초과 (현재 {})", c.status.phase));
+                return Err(format!(
+                    "Timed out waiting for {phase} (now {})",
+                    c.status.phase
+                ));
             }
             thread::sleep(Duration::from_millis(50));
         }
@@ -1676,7 +1695,9 @@ fn ai_check_run(
     }
     c.start();
     let ms = wait(&mut c, "READY", 600)?;
-    emit(serde_json::json!({"step":"ready","ms":ms,"note":"첫 실행은 모델·엔진 해시 검사 포함"}));
+    emit(
+        serde_json::json!({"step":"ready","ms":ms,"note":"the first start includes hashing the model and engine"}),
+    );
     c.submit(question.to_string());
     let ms = wait(&mut c, "READY", 900)?;
     let preview: String = c.status.text.chars().take(160).collect();
@@ -1689,7 +1710,7 @@ fn ai_check_run(
     c.start();
     let ms = wait(&mut c, "READY", 600)?;
     emit(
-        serde_json::json!({"step":"ready_again","ms":ms,"note":"같은 실행 안에서는 해시를 다시 계산하지 않음"}),
+        serde_json::json!({"step":"ready_again","ms":ms,"note":"hashes are not recomputed within one run"}),
     );
     c.submit(question.to_string());
     thread::sleep(Duration::from_millis(500));
@@ -1731,7 +1752,7 @@ fn ai_corpus(docs: &[Doc]) -> Vec<serde_json::Value> {
 /// in the left pane; later presses jump to the next source in it.
 fn open_ai_source(a: &mut App, docs: &[Doc], ids: &[String]) {
     if ids.is_empty() {
-        a.notice = "연결된 근거가 없습니다. [/] 일반 검색을 이용하세요.".into();
+        a.notice = "No sources are linked. Use [/] search instead.".into();
         return;
     }
     let found: Vec<usize> = ids
@@ -1739,7 +1760,7 @@ fn open_ai_source(a: &mut App, docs: &[Doc], ids: &[String]) {
         .filter_map(|id| docs.iter().position(|d| &d.id == id))
         .collect();
     if found.is_empty() {
-        a.notice = "이 자료는 현재 목록에 없습니다. [/] 일반 검색으로 다시 찾아보세요.".into();
+        a.notice = "This document is not in the current list. Look for it with [/] search.".into();
         return;
     }
     a.info = false;
@@ -1752,7 +1773,7 @@ fn open_ai_source(a: &mut App, docs: &[Doc], ids: &[String]) {
         a.ai_source_shown = 1;
     }
     a.notice = format!(
-        "근거 원문 {}건을 왼쪽에 모았습니다. 왼쪽 아래 [1] [2] … 를 누르거나 ←/→로 원문을 옮겨 봅니다.",
+        "{} source(s) are collected on the left. Click [1] [2] … at the lower left or use ←/→ to move between them.",
         a.collection.len()
     );
 }
@@ -1790,7 +1811,7 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                     | "INSTALLED" => {}
                     _ => {
                         a.ai_pending = None;
-                        a.notice = "AI가 켜지지 않아 질문을 보내지 못했습니다. AI 답변 칸의 안내를 확인하세요.".into();
+                        a.notice = "The AI did not turn on, so the question was not sent. See the note in the AI answer panel.".into();
                         dirty = true;
                     }
                 }
@@ -1892,18 +1913,16 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                     && !a.editing
                     && matches!(
                         k.code,
-                        KeyCode::Char('y' | 'Y' | 'n' | 'N' | 'ㅛ' | 'ㅜ')
-                            | KeyCode::Enter
-                            | KeyCode::Esc
+                        KeyCode::Char('y' | 'Y' | 'n' | 'N') | KeyCode::Enter | KeyCode::Esc
                     )
                 {
-                    if matches!(k.code, KeyCode::Char('y' | 'Y' | 'ㅛ') | KeyCode::Enter) {
+                    if matches!(k.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter) {
                         engine.confirm();
                         a.notice.clear();
                     } else {
                         engine.decline();
                         a.ai_pending = None;
-                        a.notice = "AI를 켜지 않았습니다.".into();
+                        a.notice = "The AI was not turned on.".into();
                     }
                     a.view = 1;
                     a.ai_offset = 0;
@@ -2050,7 +2069,7 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                                 13 => {
                                     engine.decline();
                                     a.ai_pending = None;
-                                    a.notice = "AI를 켜지 않았습니다.".into();
+                                    a.notice = "The AI was not turned on.".into();
                                 }
                                 10 => open_ai_source(&mut a, docs, &engine.status.sources),
                                 8 if state.is_none() => {
@@ -2182,7 +2201,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut docs, pdf) = load(&root)?;
     if ai_check {
         let question = if query.is_empty() {
-            "정전 때 냉장고 문은 어떻게 해야 하나요?"
+            "What should I do with the refrigerator door in a power outage?"
         } else {
             &query
         };
@@ -2242,15 +2261,17 @@ mod tests {
     #[test]
     fn answer_markdown_keeps_emphasis_as_bold_and_plain_list_markers() {
         assert_eq!(
-            answer_display("**청소년:**\n*   감정을 적기\n    *   하위 항목\n- 이미 대시"),
-            "**청소년:**\n- 감정을 적기\n  - 하위 항목\n- 이미 대시"
+            answer_display(
+                "**Teens:**\n*   Write feelings down\n    *   Sub item\n- Already a dash"
+            ),
+            "**Teens:**\n- Write feelings down\n  - Sub item\n- Already a dash"
         );
         let mut terminal = Terminal::new(TestBackend::new(30, 2)).unwrap();
         terminal
             .draw(|f| {
                 let mut bold = false;
-                put_rich(f, 0, 0, "a **굵게** b", 28, style(None), &mut bold);
-                put_rich(f, 1, 0, "**열림", 28, style(None), &mut bold);
+                put_rich(f, 0, 0, "a **bold** b", 28, style(None), &mut bold);
+                put_rich(f, 1, 0, "**open", 28, style(None), &mut bold);
                 assert!(bold);
             })
             .unwrap();
@@ -2294,7 +2315,7 @@ mod tests {
                         &[0],
                         &Ai {
                             phase: phase.into(),
-                            text: "답변 또는 오류 안내".into(),
+                            text: "An answer or an error note".into(),
                             ..Ai::default()
                         },
                         false,
@@ -2308,12 +2329,12 @@ mod tests {
                 .iter()
                 .map(|c| c.symbol())
                 .collect::<String>();
-            assert!(text.replace(' ', "").contains("[s근거원문보기·1건]"));
+            assert!(text.replace(' ', "").contains("[sViewsources·1]"));
             assert!(text.contains("[1]"));
-            assert!(text.replace(' ', "").contains("답변또는오류안내"));
+            assert!(text.replace(' ', "").contains("Anansweroranerrornote"));
         }
         open_ai_source(&mut a, &docs, &[]);
-        assert!(a.notice.contains("일반 검색"));
+        assert!(a.notice.contains("[/] search"));
     }
 
     #[test]
@@ -2439,7 +2460,8 @@ mod tests {
     }
     #[test]
     fn windows_pdf_opener_keeps_page_and_quotes_paths() {
-        let script = windows_source_script(r"\\wsl.localhost\Ubuntu\한글 자료\it's.pdf", 74);
+        // A non-ASCII folder name must survive quoting. gate:allow
+        let script = windows_source_script(r"\\wsl.localhost\Ubuntu\한글 자료\it's.pdf", 74); // gate:allow
         assert!(script.contains("#page=74"));
         assert!(script.contains("it''s.pdf"));
         assert!(script.contains("AbsoluteUri"));
@@ -2455,6 +2477,61 @@ mod tests {
         // The Korea edition sorted shelters by distance from `@place`; here it is only text.
         assert!(search(&docs, "@Gangnam station", "All").is_empty());
         assert_eq!(search(&docs, "rolling boil", "All").len(), 1);
+    }
+
+    #[test]
+    fn non_english_search_input_is_accepted_and_finds_nothing() {
+        let docs = load_fixture_docs();
+        let korean = "\u{bb3c} \u{b053}\u{c774}\u{ae30}"; // "boiling water" in Hangul
+        for q in [korean, "ماء مغلي", "水を沸かす", "पानी उबालना"] {
+            assert!(search(&docs, q, "All").is_empty(), "{q}");
+            assert!(str_width(q) >= 2, "{q}");
+            // The search line is drawn with the query in it and must not panic.
+            let mut app = App {
+                query: q.into(),
+                draft: q.into(),
+                editing: true,
+                ..Default::default()
+            };
+            let mut t = Terminal::new(TestBackend::new(90, 24)).unwrap();
+            t.draw(|f| draw(f, &mut app, &docs, &[], &Ai::default(), false))
+                .unwrap();
+            let text: String = t
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(text.contains("No matches."), "{q}");
+        }
+        assert_eq!(search(&docs, "BOIL", "All").len(), 1);
+    }
+
+    #[test]
+    fn status_view_carries_the_fixed_notice_in_english() {
+        let docs = load_fixture_docs();
+        let engine =
+            ai_runtime::Controller::new(PathBuf::from("/missing-sos-assets"), ai_corpus(&docs));
+        let mut app = App {
+            view: 2,
+            status: status_sections(&fixture_root(), &docs, &engine, &Default::default()),
+            ..Default::default()
+        };
+        let mut t = Terminal::new(TestBackend::new(160, 50)).unwrap();
+        t.draw(|f| draw(f, &mut app, &docs, &[], &Ai::default(), false))
+            .unwrap();
+        let text: String = t
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        // The sentence wraps inside its column; both halves must be on screen.
+        assert!(text.contains("This is not a rescue service."));
+        assert!(text.contains("If official guidance is available, follow it"));
+        assert!(!text.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)));
     }
 
     #[test]

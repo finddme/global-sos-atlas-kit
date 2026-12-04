@@ -2,14 +2,14 @@
 //! East Asian "ambiguous width" characters (· ‘ ’ → ° ½ ① …) are one cell in
 //! the app's layout (unicode-width), but the classic Windows console with a
 //! Korean/CJK font draws many of them two cells wide. The next character is
-//! then overwritten ("응급·건강" shows as "응급· 강"). Windows Terminal and
+//! then overwritten ("A·B" shows as "A· "). Windows Terminal and
 //! Linux terminals draw them one cell wide and are unaffected.
 //!
 //! At startup (Windows only) each candidate is written to a hidden console
 //! buffer to measure how wide the console really draws it. Only measured-wide
 //! characters are touched:
 //! - document and AI text: replaced with forms that keep the meaning
-//!   (½ → 1/2, ① → (1), ℃ → 도C, · → ㆍ), so quantities are never lost;
+//!   (½ → 1/2, ① → (1), ℃ → deg C, · → -), so quantities are never lost;
 //! - anything still left in a frame (UI strings): drawn over two cells when a
 //!   space follows, otherwise replaced with a one-cell look-alike.
 use ratatui::buffer::Buffer;
@@ -143,7 +143,7 @@ fn spelled(c: char) -> Option<Cow<'static, str>> {
         "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii",
     ];
     let s: &'static str = match c {
-        '·' => "ㆍ",
+        '·' => "-",
         '‘' | '’' => "'",
         '“' | '”' => "\"",
         '→' => "->",
@@ -158,9 +158,9 @@ fn spelled(c: char) -> Option<Cow<'static, str>> {
         '∥' => "||",
         '★' | '☆' => "*",
         '…' => "...",
-        '°' => "도",
-        '℃' => "도C",
-        '℉' => "도F",
+        '°' => " deg",
+        '℃' => " deg C",
+        '℉' => " deg F",
         '½' => "1/2",
         '¼' => "1/4",
         '¾' => "3/4",
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn ambiguous_detection_excludes_box_drawing_and_hangul() {
         assert!(is_ambiguous('·') && is_ambiguous('½') && is_ambiguous('→'));
-        assert!(!is_ambiguous('─') && !is_ambiguous('┊') && !is_ambiguous('가'));
+        assert!(!is_ambiguous('─') && !is_ambiguous('┊') && !is_ambiguous('가')); // gate:allow
         assert!(!is_ambiguous('a'));
     }
 
@@ -290,12 +290,12 @@ mod tests {
     fn quantities_and_numbering_keep_their_meaning() {
         let w = set("·½①℃°→Ⅱ₂");
         assert_eq!(
-            spell_with("물 ½컵·소금 ①번, 38℃ 25° A→B Ⅱ단계 CO₂", &w),
-            "물 1/2컵ㆍ소금 (1)번, 38도C 25도 A->B II단계 CO2"
+            spell_with("Water ½ cup·salt ①, 38℃ 25° A→B stage Ⅱ CO₂", &w),
+            "Water 1/2 cup-salt (1), 38 deg C 25 deg A->B stage II CO2"
         );
         // Characters the console draws narrow are left alone.
         assert_eq!(spell_with("A–B •", &w), "A–B •");
-        assert!(matches!(spell_with("변화 없음", &w), Cow::Borrowed(_)));
+        assert!(matches!(spell_with("no change", &w), Cow::Borrowed(_)));
     }
 
     #[test]

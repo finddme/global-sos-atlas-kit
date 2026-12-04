@@ -20,12 +20,12 @@ fn file_hash(path: &Path) -> io::Result<String> {
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// Required by the Organic Maps Binary Data License for apps that ship its map
-/// files: shown on the map (viewer), in the Status view (Info) and the 지도
+/// files: shown on the map (viewer), in the Status view (Info) and the Maps
 /// category of the library, and when the map opens.
 pub(super) const MAP_ATTRIBUTION: &str =
     "Map data © OpenStreetMap and Organic Maps · https://organicmaps.app · https://openstreetmap.org/copyright";
 
-const NOT_THIS_OS: &str = "이 운영체제에서는 아직 지도 보기가 되지 않습니다. 대피시설 목록과 주소 검색은 그대로 쓸 수 있습니다.";
+const NOT_THIS_OS: &str = "Map viewing is not available on this operating system yet.";
 
 /// Per-OS viewer folder under the data folder's `runtime/`.
 const WINDOWS_VIEWER: &str = "runtime/organicmaps-win-x64";
@@ -202,7 +202,7 @@ fn windows_command(root: &Path, dir: &Path) -> Result<(Command, PathBuf), Error>
     let exe = viewer_dir.join("OrganicMaps.exe");
     if !exe.is_file() {
         return Err(format!(
-            "지도 프로그램이 없습니다({}). 지도 없이 자료와 대피시설 목록은 쓸 수 있습니다.",
+            "The map viewer is missing ({}). Documents still work without the map.",
             WINDOWS_VIEWER
         )
         .into());
@@ -319,10 +319,10 @@ pub(super) fn status(root: &Path) -> MapStatus {
 pub(super) fn reset_software_gl(root: &Path) -> String {
     match state_dir(root).map(|d| d.join(SOFTWARE_GL_MARKER)) {
         Ok(m) if m.is_file() => match fs::remove_file(&m) {
-            Ok(()) => "다음에 지도를 열 때 그래픽 카드로 그립니다.".into(),
-            Err(e) => format!("CPU 렌더링 기록을 지우지 못했습니다: {e}"),
+            Ok(()) => "The map will use the graphics card the next time it opens.".into(),
+            Err(e) => format!("Could not clear the CPU rendering record: {e}"),
         },
-        _ => "이미 그래픽 카드로 그리도록 되어 있습니다.".into(),
+        _ => "The map is already set to use the graphics card.".into(),
     }
 }
 
