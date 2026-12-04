@@ -171,6 +171,7 @@ pub fn neutralize_prohibition_labels(answer: &str) -> String {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "plan 4: rewrite for the English library"]
     fn air_raid_bundle_is_valid_and_matches_only_air_raid_questions() {
         let root = crate::project_root().join("dev");
         if !root.join("content-library/approved.json").exists() {

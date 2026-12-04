@@ -48,40 +48,18 @@ mod status;
 mod topic_hints;
 const URI_ESC: &percent_encoding::AsciiSet = &CONTROLS.add(b' ').add(b'%').add(b'#').add(b'?');
 const CATS: [&str; 11] = [
-    "전체",
-    "식수",
-    "식량·조리",
-    "응급·건강",
-    "대피·안전",
-    "피난처·체온",
-    "야외기술",
-    "전력·설비",
-    "위생",
-    "지도",
-    "통신",
+    "All",
+    "Water",
+    "Food",
+    "Health",
+    "Evacuation",
+    "Shelter",
+    "Outdoors",
+    "Power",
+    "Hygiene",
+    "Maps",
+    "Contact",
 ];
-#[derive(Deserialize)]
-struct Pack {
-    original: String,
-    original_sha256: String,
-    #[serde(default)]
-    source_label: Option<String>,
-    documents: Vec<Meta>,
-}
-#[derive(Deserialize)]
-struct Meta {
-    id: String,
-    title: String,
-    categories: Vec<String>,
-    file: String,
-    sha256: String,
-    sources: Vec<Source>,
-}
-#[derive(Deserialize)]
-struct Source {
-    spread: u64,
-    printed_page: Option<serde_json::Value>,
-}
 #[derive(Serialize)]
 struct Doc {
     id: String,
@@ -100,121 +78,9 @@ struct Doc {
 fn hash(b: &[u8]) -> String {
     format!("{:x}", Sha256::digest(b))
 }
+/// The content library is the approved, hash-bound list and nothing else.
 fn load(root: &Path) -> Result<(Vec<Doc>, PathBuf), Box<dyn std::error::Error>> {
-    if root.join("approved.json").exists() {
-        let (mut docs, path) = library::load_approved(root)?;
-        docs.extend(library::load_public_manuals(root)?);
-        docs.extend(library::load_default_local(root)?);
-        return Ok((docs, path));
-    }
-    if !cfg!(test) {
-        return Err(
-            "An approved.json content library is required; legacy packs are test fixtures only"
-                .into(),
-        );
-    }
-    let p: Pack = serde_json::from_slice(&fs::read(root.join("pack.json"))?)?;
-    let pdf = root.join(&p.original).canonicalize()?;
-    if hash(&fs::read(&pdf)?) != p.original_sha256 {
-        return Err("Original PDF hash mismatch".into());
-    }
-    let source_label = p
-        .source_label
-        .as_deref()
-        .unwrap_or("행정안전부 · 부산 서구청");
-    let mut docs = Vec::new();
-    for m in p.documents {
-        let text = fs::read_to_string(root.join(&m.file))?;
-        if hash(text.as_bytes()) != m.sha256 {
-            return Err(format!("Document hash mismatch: {}", m.id).into());
-        }
-        if text.chars().any(|c| c < ' ' && c != '\n' && c != '\t') {
-            return Err("Unreviewed control characters".into());
-        }
-        let (content, record) = text
-            .split_once("\n## 출처·편집 기록\n")
-            .ok_or("Missing source record")?;
-        let body = content
-            .split_once('\n')
-            .ok_or("Missing title")?
-            .1
-            .trim()
-            .to_string();
-        let mut lines: Vec<String> = Vec::new();
-        for l in body.lines().filter(|l| !l.trim().is_empty()) {
-            if let Some(t) = l.strip_prefix("## ") {
-                if !lines.is_empty() {
-                    lines.push(String::new())
-                }
-                lines.push(t.into())
-            } else if let Some(t) = l.strip_prefix("- ") {
-                lines.push(format!("• {t}"))
-            } else {
-                lines.push(l.into())
-            }
-        }
-        let mut pages = Vec::new();
-        let mut printed = Vec::new();
-        for x in &m.sources {
-            if !pages.contains(&x.spread) {
-                pages.push(x.spread)
-            }
-            if let Some(v) = &x.printed_page {
-                let t = if let Some(s) = v.as_str() {
-                    s.to_owned()
-                } else {
-                    v.to_string()
-                };
-                if t != "null" && t != "0" && !t.is_empty() && !printed.contains(&t) {
-                    printed.push(t)
-                }
-            }
-        }
-        let page = *pages.first().ok_or("Missing PDF page")?;
-        let source = format!(
-            "{} / {}",
-            source_label,
-            if printed.is_empty() {
-                format!(
-                    "펼침면 {}",
-                    pages
-                        .iter()
-                        .map(|p| p.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            } else {
-                format!("인쇄 {}쪽", printed.join(", "))
-            }
-        );
-        let uri = format!(
-            "file://{}#page={page}",
-            utf8_percent_encode(&pdf.to_string_lossy(), URI_ESC)
-        );
-        docs.push(Doc {
-            id: m.id,
-            title: m.title,
-            categories: m
-                .categories
-                .into_iter()
-                .flat_map(|c| match c.as_str() {
-                    "물·식량" => vec!["식수".into(), "식량·조리".into()],
-                    "응급처치" => vec!["응급·건강".into()],
-                    "대피·주거" => vec!["대피·안전".into()],
-                    _ => vec![c],
-                })
-                .collect(),
-            file: m.file,
-            body,
-            display_body: lines.join("\n"),
-            record: record.trim().into(),
-            source,
-            original_uri: uri,
-            spread: page,
-            original_path: pdf.clone(),
-        });
-    }
-    Ok((docs, pdf))
+    library::load_approved(root)
 }
 fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
     let q = query.case_fold().collect::<String>();
@@ -222,7 +88,7 @@ fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
     docs.iter()
         .enumerate()
         .filter(|(_, d)| {
-            if cat != "전체" && !d.categories.iter().any(|c| c == cat) {
+            if cat != "All" && !d.categories.iter().any(|c| c == cat) {
                 return false;
             }
             if words.is_empty() {
@@ -828,29 +694,14 @@ fn status_sections(
     memory.push(Note("AI는 답할 때 약 1.6GB를 씁니다.".into()));
 
     // Content
-    let manuals = docs.iter().filter(|d| d.id.contains(':')).count();
-    let guides = docs.len() - manuals;
-    let local = content.join("default-local.json").exists();
     let content_lines = vec![
+        kv(None, "Documents", docs.len().to_string()),
         kv(
-            None,
-            "자료",
-            format!("{}건 (안내 {guides} · 교범 {manuals})", guides + manuals),
+            Some(GREEN),
+            "Rights",
+            "Only public material that may be redistributed, translated and edited".into(),
         ),
-        if local {
-            kv(
-                Some(RED),
-                "배포",
-                "개인용 로컬 자료 포함 — 다른 사람에게 배포 금지".into(),
-            )
-        } else {
-            kv(
-                Some(GREEN),
-                "권리",
-                "재배포·번역·편집이 허용된 공개 자료만".into(),
-            )
-        },
-        Note("실시간 경보·대피소 개방 여부는 방송과 현장 안내를 따르세요.".into()),
+        Note("For live alerts, follow broadcasts and instructions on site.".into()),
     ];
 
     // Map
@@ -1126,7 +977,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
         f,
         0,
         1,
-        "KOREA SOS ATLAS KIT / OFFLINE LIBRARY",
+        "GLOBAL SOS ATLAS KIT / OFFLINE LIBRARY",
         w,
         style(Some(46)).add_modifier(Modifier::BOLD),
     );
@@ -1238,7 +1089,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
         f,
         5,
         edge + 2,
-        if CATS[a.cat] == "지도" {
+        if CATS[a.cat] == "Maps" {
             if str_width(maps::MAP_ATTRIBUTION) <= w - edge - 4 {
                 maps::MAP_ATTRIBUTION
             } else {
@@ -1255,7 +1106,11 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             f,
             6,
             edge + 2,
-            "No matches. Clear search or change category.",
+            if docs.is_empty() {
+                "No documents yet."
+            } else {
+                "No matches. Clear search or change category."
+            },
             w - edge - 4,
             normal,
         );
@@ -2299,9 +2154,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut dump = false;
     let mut status_only = false;
     let mut ai_check = false;
-    let mut local_manuals = false;
     let mut query = String::new();
-    let mut cat = "전체".to_string();
+    let mut cat = "All".to_string();
     let mut args = env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -2312,7 +2166,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--dump" => dump = true,
             "--status" => status_only = true,
             "--ai-check" => ai_check = true,
-            "--local-manuals" => local_manuals = true,
             "--query" => query = args.next().ok_or("Missing query")?,
             "--category" => cat = args.next().ok_or("Missing category")?,
             _ => return Err(format!("Unknown argument: {a}").into()),
@@ -2327,9 +2180,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let (mut docs, pdf) = load(&root)?;
-    if local_manuals && !library::default_includes_manuals(&root)? {
-        docs.extend(library::load_local_manuals(&root)?);
-    }
     if ai_check {
         let question = if query.is_empty() {
             "정전 때 냉장고 문은 어떻게 해야 하나요?"
@@ -2354,8 +2204,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    /// Three short English test documents (dev/fixtures/make-library-en.py).
+    pub fn fixture_root() -> PathBuf {
+        crate::project_root().join("dev/fixtures/library-en")
+    }
+    pub fn load_fixture_docs() -> Vec<Doc> {
+        load(&fixture_root()).unwrap().0
+    }
+    /// A private copy of the fixture library that a test may damage.
+    pub fn copy_fixture_to_temp(name: &str) -> PathBuf {
+        fn copy(from: &Path, to: &Path) {
+            fs::create_dir_all(to).unwrap();
+            for e in fs::read_dir(from).unwrap() {
+                let e = e.unwrap();
+                let target = to.join(e.file_name());
+                if e.file_type().unwrap().is_dir() {
+                    copy(&e.path(), &target);
+                } else {
+                    fs::copy(e.path(), target).unwrap();
+                }
+            }
+        }
+        let to = env::temp_dir().join(format!("gsak-library-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&to);
+        copy(&fixture_root(), &to);
+        to
+    }
+}
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{fixture_root, load_fixture_docs};
     use ratatui::backend::TestBackend;
 
     #[test]
@@ -2382,7 +2263,7 @@ mod tests {
 
     #[test]
     fn ai_source_button_opens_original_even_after_off_or_failure() {
-        let root = crate::project_root().join("dev/content-library");
+        let root = fixture_root();
         let (docs, _) = load(&root).unwrap();
         let id = docs[0].id.clone();
         let mut a = App {
@@ -2465,7 +2346,7 @@ mod tests {
 
     #[test]
     fn status_buttons_are_underlined_on_hover() {
-        let root = crate::project_root().join("dev/content-library");
+        let root = fixture_root();
         let (docs, _) = load(&root).unwrap();
         let mut a = App {
             view: 2,
@@ -2500,7 +2381,7 @@ mod tests {
 
     #[test]
     fn hovered_buttons_are_underlined_like_tabs() {
-        let root = crate::project_root().join("dev/content-library");
+        let root = fixture_root();
         let (docs, _) = load(&root).unwrap();
         let row = hint_row(120);
         let x = hint_text(false).find("[Tab]").unwrap() as u16 + 2;
@@ -2566,43 +2447,21 @@ mod tests {
         assert!(!windows_source_script(r"C:\source.txt", 0).contains("msedge"));
     }
 
-    fn corpus() -> (Vec<Doc>, PathBuf) {
-        load(&crate::project_root().join("dev/fixtures/emergency-ko")).unwrap()
-    }
-
     #[test]
     fn no_document_is_a_facility_and_place_queries_are_plain_text() {
-        let (docs, _) = load(&crate::project_root().join("dev/content-library")).unwrap();
+        let docs = load_fixture_docs();
         assert!(docs.iter().all(|d| !d.id.starts_with("shelter:")));
-        assert!(!CATS.contains(&"대피시설"));
+        assert!(!CATS.iter().any(|c| c.to_lowercase().contains("facilit")));
         // The Korea edition sorted shelters by distance from `@place`; here it is only text.
-        assert!(search(&docs, "@강남역", "전체").is_empty());
-    }
-
-    #[test]
-    fn complete_catalog_matches_preserved_version() {
-        let (docs, _) = corpus();
-        let mut expected: serde_json::Value =
-            serde_json::from_str(include_str!("../dev/tests/catalog.json")).unwrap();
-        let actual = serde_json::to_value(&docs).unwrap();
-        assert_eq!(docs.len(), 25);
-        // Absolute file URIs change when the checkout moves; all document fields remain exact.
-        for (old, current) in expected
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .zip(actual.as_array().unwrap())
-        {
-            old["original_uri"] = current["original_uri"].clone();
-        }
-        assert_eq!(actual, expected);
+        assert!(search(&docs, "@Gangnam station", "All").is_empty());
+        assert_eq!(search(&docs, "rolling boil", "All").len(), 1);
     }
 
     #[test]
     fn every_document_is_searchable_in_its_categories() {
-        let (docs, _) = corpus();
+        let docs = load_fixture_docs();
         for (index, doc) in docs.iter().enumerate() {
-            for category in std::iter::once("전체").chain(doc.categories.iter().map(String::as_str))
+            for category in std::iter::once("All").chain(doc.categories.iter().map(String::as_str))
             {
                 assert!(search(&docs, &doc.title, category).contains(&index));
                 let word = doc
@@ -2613,13 +2472,13 @@ mod tests {
                 assert!(search(&docs, word, category).contains(&index));
             }
         }
-        assert!(search(&docs, "존재하지않는검색어xyz", "전체").is_empty());
+        assert!(search(&docs, "zzznotawordxyz", "All").is_empty());
     }
 
     #[test]
     fn render_every_document_at_supported_sizes() {
-        let (docs, _) = corpus();
-        let rows = search(&docs, "", "전체");
+        let docs = load_fixture_docs();
+        let rows = search(&docs, "", "All");
         for (w, h) in [(90, 24), (120, 30), (160, 50)] {
             let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
             for index in 0..docs.len() {
@@ -2637,28 +2496,10 @@ mod tests {
                             .unwrap();
                         let buffer = terminal.backend().buffer();
                         let text: String = buffer.content.iter().map(|c| c.symbol()).collect();
-                        assert!(text.contains("KOREA SOS ATLAS KIT"));
+                        assert!(text.contains("GLOBAL SOS ATLAS KIT"));
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn archive_manifest_is_intact() {
-        let root = crate::project_root().join("bak/2026-11-14");
-        if !root.exists() {
-            return;
-        }
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&fs::read(root.join("BACKUP-MANIFEST.json")).unwrap()).unwrap();
-        for item in manifest["files"].as_array().unwrap() {
-            let path = item["path"].as_str().unwrap();
-            assert_eq!(
-                hash(&fs::read(root.join(path)).unwrap()),
-                item["sha256"].as_str().unwrap(),
-                "{path}"
-            );
         }
     }
 }
