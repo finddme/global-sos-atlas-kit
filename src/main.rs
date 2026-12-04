@@ -1005,7 +1005,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             format!(" AI {}", ai.phase)
         } else {
             if ai.phase == "UNAVAILABLE" {
-                " AI unavailable [p: why]".into()
+                " NO AI [p: why]".into()
             } else if ai.phase.is_empty() || ai.phase == "OFF" {
                 " AI OFF [p: AI ON]".into()
             } else if ai.phase == "ERROR" {
@@ -2532,6 +2532,32 @@ mod tests {
         assert!(text.contains("This is not a rescue service."));
         assert!(text.contains("If official guidance is available, follow it"));
         assert!(!text.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)));
+    }
+
+    #[test]
+    fn the_header_ai_label_is_not_cut_off() {
+        let docs = load_fixture_docs();
+        for (w, h) in [(90, 24), (120, 30), (160, 50)] {
+            for (phase, tail) in [
+                ("UNAVAILABLE", "[p: why]"),
+                ("OFF", "[p: AI ON]"),
+                ("CONFIRM_MEMORY", "[Enter/Esc]"),
+                ("INSTALLING", "[p: cancel]"),
+                ("ANSWERING", "[p: AI OFF]"),
+            ] {
+                let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+                let ai = Ai {
+                    phase: phase.into(),
+                    ..Ai::default()
+                };
+                t.draw(|f| draw(f, &mut App::default(), &docs, &[], &ai, false))
+                    .unwrap();
+                let top: String = (0..w)
+                    .map(|x| t.backend().buffer()[(x, 0)].symbol())
+                    .collect();
+                assert!(top.contains(tail), "{w}x{h} {phase}: {top}");
+            }
+        }
     }
 
     #[test]

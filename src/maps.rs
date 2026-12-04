@@ -41,15 +41,13 @@ fn state_dir(root: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
 
 type Error = Box<dyn std::error::Error>;
 
-/// The approved, hash-checked Korean map files: (content root, map directory).
+/// The approved, hash-checked country map files: (content root, map directory).
+/// The list may be empty: the viewer then shows only its built-in world map.
 fn verified_maps(root: &Path) -> Result<(PathBuf, PathBuf), Error> {
     let root = root.canonicalize()?;
     let manifest: Value = serde_json::from_slice(&fs::read(root.join("maps.json"))?)?;
     if manifest["approved"] != true {
         return Err("Map bundle has not passed offline verification".into());
-    }
-    if manifest["files"].as_array().is_none_or(|f| f.is_empty()) {
-        return Err("Empty map bundle".into());
     }
     let relative = manifest["directory"]
         .as_str()
@@ -442,6 +440,49 @@ mod tests {
             .to_string()
             .contains("not passed"));
         fs::remove_dir_all(dir).unwrap();
+    }
+    fn temp_library(name: &str, maps_json: Option<&str>) -> PathBuf {
+        let root = env::temp_dir()
+            .join(format!("gsak-maps-{name}-{}", std::process::id()))
+            .join("content-library");
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+        fs::create_dir_all(root.join("maps")).unwrap();
+        if let Some(json) = maps_json {
+            fs::write(root.join("maps.json"), json).unwrap();
+        }
+        root
+    }
+    #[test]
+    fn an_empty_country_list_is_a_valid_map_bundle() {
+        let root = temp_library(
+            "empty",
+            Some(r#"{"approved":true,"directory":"maps","files":[]}"#),
+        );
+        let (_, dir) = verified_maps(&root).unwrap();
+        assert!(dir.ends_with("maps"));
+        fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn a_missing_maps_json_is_an_error_not_a_panic() {
+        let root = temp_library("missing", None);
+        assert!(verified_maps(&root).is_err());
+        assert!(launch(&root).starts_with("Maps: "));
+        fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn a_listed_file_with_a_wrong_hash_is_still_rejected() {
+        let root = temp_library(
+            "wrong-hash",
+            Some(
+                r#"{"approved":true,"directory":"maps","files":[{"file":"X.mwm","sha256":"0000"}]}"#,
+            ),
+        );
+        fs::write(root.join("maps/X.mwm"), b"map").unwrap();
+        assert!(verified_maps(&root)
+            .unwrap_err()
+            .to_string()
+            .contains("integrity"));
+        fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
     #[test]
     fn maps_tab_hit_target() {
