@@ -767,7 +767,7 @@ mod tests {
         );
         assert_eq!(fs::read(data.join("models/MODELS.md")).unwrap(), b"notice");
         assert!(!data.join(STAGING).exists());
-        assert_eq!(crate::layout::ai_unavailable_reason(&data), None);
+        assert_eq!(crate::layout::ai_files_reason(&data), None);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -885,7 +885,7 @@ mod tests {
         let t = std::time::Instant::now();
         let placed = install(&data, &zips, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
         eprintln!("installed {} files in {:?}", placed.len(), t.elapsed());
-        assert!(crate::layout::ai_unavailable_reason(&data).is_none());
+        assert!(crate::layout::ai_files_reason(&data).is_none());
         assert!(data.join("models/MODELS.md").is_file());
         fs::remove_dir_all(base).unwrap();
     }

@@ -197,18 +197,33 @@ pub const AI_PACK_MISSING: &str = "The AI add-on pack is not installed. Download
 /// The manifest is readable but some model or engine file is not there yet:
 /// the AI pack can be installed from its zips (see `ai_pack`).
 pub fn ai_files_missing(data: &Path) -> bool {
-    ai_assets(data).is_ok_and(|a| {
-        std::iter::once(&a.model)
-            .chain(&a.model_parts)
-            .chain(std::iter::once(&a.engine))
-            .chain(&a.engine_libs)
-            .any(|x| !x.path.is_file())
-    })
+    AI_IN_THIS_BUILD
+        && ai_assets(data).is_ok_and(|a| {
+            std::iter::once(&a.model)
+                .chain(&a.model_parts)
+                .chain(std::iter::once(&a.engine))
+                .chain(&a.engine_libs)
+                .any(|x| !x.path.is_file())
+        })
+}
+
+/// The AI's prompts and safety policy are still the Korea edition's Korean
+/// ones. Until they are rewritten in English (plan 4), the default build keeps
+/// the AI off; `--features ai-preview` turns it on for development.
+pub const AI_IN_THIS_BUILD: bool = cfg!(feature = "ai-preview");
+pub const AI_NOT_IN_THIS_BUILD: &str = "AI is not available in this build yet.";
+
+/// Why the AI cannot be used right now, if it cannot.
+pub fn ai_unavailable_reason(data: &Path) -> Option<String> {
+    if !AI_IN_THIS_BUILD {
+        return Some(AI_NOT_IN_THIS_BUILD.into());
+    }
+    ai_files_reason(data)
 }
 
 /// Cheap startup check: manifest readable and both files present. Hashes are
 /// verified later, when the user turns AI on.
-pub fn ai_unavailable_reason(data: &Path) -> Option<String> {
+pub fn ai_files_reason(data: &Path) -> Option<String> {
     match ai_assets(data) {
         Err(e) => Some(e),
         Ok(a) if !a.model.path.is_file() || a.model_parts.iter().any(|p| !p.path.is_file()) => {
@@ -265,6 +280,35 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
 
+    #[cfg(not(feature = "ai-preview"))]
+    #[test]
+    fn ai_is_off_in_the_default_build_even_with_the_pack_present() {
+        let data = tmp("ai-off");
+        let h = "a".repeat(64);
+        let manifest = serde_json::json!({
+            "version": 1,
+            "model": {"file": "models/m.gguf", "sha256": h},
+            "engine": {platform(): {"file": "runtime/e", "sha256": h}}
+        });
+        fs::write(data.join("assets.json"), manifest.to_string()).unwrap();
+        // Pack not installed: no offer to install it either.
+        assert!(!ai_files_missing(&data));
+        assert_eq!(
+            ai_unavailable_reason(&data).as_deref(),
+            Some("AI is not available in this build yet.")
+        );
+        fs::create_dir_all(data.join("models")).unwrap();
+        fs::create_dir_all(data.join("runtime")).unwrap();
+        fs::write(data.join("models/m.gguf"), "x").unwrap();
+        fs::write(data.join("runtime/e"), "x").unwrap();
+        assert_eq!(ai_files_reason(&data), None);
+        assert_eq!(
+            ai_unavailable_reason(&data).as_deref(),
+            Some("AI is not available in this build yet.")
+        );
+        fs::remove_dir_all(data).unwrap();
+    }
+
     #[test]
     fn manifest_selects_this_platform_and_rejects_escapes() {
         let data = tmp("assets");
@@ -279,22 +323,18 @@ mod tests {
         assert_eq!(a.model.path, data.join("models/m.gguf"));
         assert_eq!(a.engine.path, data.join("runtime/e"));
         assert_eq!(a.model_parts[0].path, data.join("models/m-2.gguf"));
-        assert_eq!(ai_unavailable_reason(&data).unwrap(), AI_PACK_MISSING);
+        assert_eq!(ai_files_reason(&data).unwrap(), AI_PACK_MISSING);
         fs::create_dir_all(data.join("models")).unwrap();
         fs::write(data.join("models/m.gguf"), "x").unwrap();
-        assert_eq!(ai_unavailable_reason(&data).unwrap(), AI_PACK_MISSING);
+        assert_eq!(ai_files_reason(&data).unwrap(), AI_PACK_MISSING);
         fs::write(data.join("models/m-2.gguf"), "x").unwrap();
-        assert!(ai_unavailable_reason(&data)
-            .unwrap()
-            .contains("inference engine"));
+        assert!(ai_files_reason(&data).unwrap().contains("inference engine"));
         fs::create_dir_all(data.join("runtime")).unwrap();
         fs::write(data.join("runtime/e"), "x").unwrap();
         assert_eq!(a.engine_libs[0].path, data.join("runtime/l.dll"));
-        assert!(ai_unavailable_reason(&data)
-            .unwrap()
-            .contains("inference engine"));
+        assert!(ai_files_reason(&data).unwrap().contains("inference engine"));
         fs::write(data.join("runtime/l.dll"), "x").unwrap();
-        assert_eq!(ai_unavailable_reason(&data), None);
+        assert_eq!(ai_files_reason(&data), None);
 
         let bad = serde_json::json!({"model": {"file": "../m", "sha256": h}});
         fs::write(data.join("assets.json"), bad.to_string()).unwrap();
@@ -319,9 +359,7 @@ mod tests {
     fn light_build_without_manifest_is_unavailable_not_an_error() {
         let data = tmp("light");
         if std::env::var_os("SOS_AI_MODEL").is_none() {
-            assert!(ai_unavailable_reason(&data)
-                .unwrap()
-                .contains("assets.json"));
+            assert!(ai_files_reason(&data).unwrap().contains("assets.json"));
         }
         fs::remove_dir_all(data).unwrap();
     }
