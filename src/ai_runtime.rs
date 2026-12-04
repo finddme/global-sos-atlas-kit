@@ -1734,7 +1734,7 @@ mod tests {
     }
     #[test]
     fn stale_scratch_of_dead_process_is_removed() {
-        let temp = std::env::temp_dir().join(format!("ksak-stale-{}", std::process::id()));
+        let temp = std::env::temp_dir().join(format!("gsak-stale-{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp);
         let mine = temp.join(format!("sos-ai-{}-1", std::process::id()));
         let dead = temp.join("sos-ai-4000000000-2");
@@ -2046,7 +2046,7 @@ fn diagnostic_path() -> PathBuf {
     std::env::var_os("SOS_AI_DIAGNOSTICS")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            std::env::var_os("XDG_STATE_HOME")
+            let base = std::env::var_os("XDG_STATE_HOME")
                 .or_else(|| std::env::var_os("LOCALAPPDATA"))
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
@@ -2054,8 +2054,8 @@ fn diagnostic_path() -> PathBuf {
                         .map(PathBuf::from)
                         .unwrap_or_else(std::env::temp_dir)
                         .join(".local/state")
-                })
-                .join("korea-sos-atlas-kit/ai-events.jsonl")
+                });
+            crate::layout::app_data_dir_from(&base).join("ai-events.jsonl")
         })
 }
 fn diagnostic(path: &Path, v: &Value) -> io::Result<()> {
@@ -3034,7 +3034,7 @@ mod http_client_tests {
     }
     fn run(addr: &str, seconds: u64) -> (HttpOutcome, String) {
         let path = std::env::temp_dir().join(format!(
-            "ksak-http-{}-{}",
+            "gsak-http-{}-{}",
             std::process::id(),
             addr.replace([':', '.'], "-")
         ));
@@ -3098,7 +3098,7 @@ mod http_client_tests {
     #[test]
     fn dropping_the_exchange_aborts_and_joins_promptly() {
         let slow = serve_once(b"HTTP/1.1 200 OK\r\n\r\nlate", Duration::from_secs(5));
-        let path = std::env::temp_dir().join(format!("ksak-http-drop-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gsak-http-drop-{}", std::process::id()));
         let ex = HttpThread::spawn(
             slow,
             "/x".into(),

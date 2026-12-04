@@ -1,4 +1,4 @@
-# Builds the Korea SOS Atlas Kit edition of the Organic Maps desktop viewer
+# Builds the Global SOS Atlas Kit edition of the Organic Maps desktop viewer
 # for Windows x64 and publishes it as a workflow artifact.
 #
 # Base: Organic Maps release 2026.11.11-39 (the first release line with
@@ -168,12 +168,12 @@ jobs:
       - name: Add kit modification notice
         run: |
           stage="$GITHUB_WORKSPACE/stage"
-          notice="$stage/licenses/korea-sos-atlas-kit"
+          notice="$stage/licenses/global-sos-atlas-kit"
           mkdir -p "$notice"
           cp kit/integrations/organicmaps/desktop-usability-2026.11.patch "$notice/"
           cp kit/integrations/organicmaps/LICENSE kit/integrations/organicmaps/NOTICE "$notice/"
           cat > "$notice/README.txt" <<EOF
-          Organic Maps desktop viewer, Korea SOS Atlas Kit modified edition.
+          Organic Maps desktop viewer, Global SOS Atlas Kit modified edition.
           Upstream: https://github.com/$OM_REPOSITORY at $OM_COMMIT (2026.11.11-39).
           Modifications: desktop-usability-2026.11.patch in this folder (Apache-2.0).
           Built by: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID

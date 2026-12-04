@@ -113,7 +113,7 @@ mod integration {
         use std::process::Command;
         let search = |query: &str| {
             let root = env!("CARGO_MANIFEST_DIR");
-            let o = Command::new(format!("{root}/target/release/korea-sos-atlas-kit"))
+            let o = Command::new(format!("{root}/target/release/global-sos-atlas-kit"))
                 .current_dir(root)
                 .args(["--dump", "--query", query])
                 .output()

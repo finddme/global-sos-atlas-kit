@@ -19,11 +19,11 @@ use std::{
 };
 
 pub const PACKS: [&str; 2] = [
-    "korea-sos-atlas-kit-ai-pack-1",
-    "korea-sos-atlas-kit-ai-pack-2",
+    "global-sos-atlas-kit-ai-pack-1",
+    "global-sos-atlas-kit-ai-pack-2",
 ];
 /// Every release zip has this top folder; the AI pack only fills `data/`.
-const PREFIX: &str = "KoreaSOSAtlasKit/data/";
+const PREFIX: &str = "GlobalSOSAtlasKit/data/";
 const STAGING: &str = ".ai-pack-install";
 
 /// `name.zip`, or the copy a browser saves as `name (1).zip` / `name(1).zip`.
@@ -571,7 +571,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ksak-pack-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("gsak-pack-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -633,7 +633,7 @@ mod tests {
         fs::write(path, out).unwrap();
     }
     fn kit(base: &Path, model: &[u8], part: &[u8], engine: &[u8], lib: &[u8]) -> PathBuf {
-        let data = base.join("KoreaSOSAtlasKit/data");
+        let data = base.join("GlobalSOSAtlasKit/data");
         fs::create_dir_all(&data).unwrap();
         let platform = crate::layout::platform();
         let m = serde_json::json!({
@@ -648,17 +648,42 @@ mod tests {
     }
 
     #[test]
+    fn korea_edition_pack_zips_are_not_ours() {
+        let base = tmp("foreign-edition");
+        fs::create_dir_all(&base).unwrap();
+        for n in [
+            "korea-sos-atlas-kit-ai-pack-1.zip", // name-gate:allow
+            "korea-sos-atlas-kit-ai-pack-2.zip", // name-gate:allow
+        ] {
+            fs::write(base.join(n), b"x").unwrap();
+        }
+        assert_eq!(find_in(&[base.clone()]), [None, None]);
+        for n in [
+            "global-sos-atlas-kit-ai-pack-1.zip",
+            "global-sos-atlas-kit-ai-pack-2.zip",
+        ] {
+            fs::write(base.join(n), b"x").unwrap();
+        }
+        let found = find_in(&[base.clone()]);
+        for (i, f) in found.iter().enumerate() {
+            let name = f.as_ref().unwrap().file_name().unwrap().to_str().unwrap();
+            assert_eq!(name, format!("global-sos-atlas-kit-ai-pack-{}.zip", i + 1));
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn pack_names_and_browser_copies_match() {
         let p = PACKS[0];
-        assert!(is_pack_file("korea-sos-atlas-kit-ai-pack-1.zip", p));
-        assert!(is_pack_file("Korea-SOS-Atlas-Kit-AI-Pack-1 (2).zip", p));
-        assert!(is_pack_file("korea-sos-atlas-kit-ai-pack-1(1).zip", p));
+        assert!(is_pack_file("global-sos-atlas-kit-ai-pack-1.zip", p));
+        assert!(is_pack_file("Global-SOS-Atlas-Kit-AI-Pack-1 (2).zip", p));
+        assert!(is_pack_file("global-sos-atlas-kit-ai-pack-1(1).zip", p));
         assert!(!is_pack_file(
-            "korea-sos-atlas-kit-ai-pack-1.zip.crdownload",
+            "global-sos-atlas-kit-ai-pack-1.zip.crdownload",
             p
         ));
-        assert!(!is_pack_file("korea-sos-atlas-kit-ai-pack-12.zip", p));
-        assert!(!is_pack_file("korea-sos-atlas-kit-ai-pack-2.zip", p));
+        assert!(!is_pack_file("global-sos-atlas-kit-ai-pack-12.zip", p));
+        assert!(!is_pack_file("global-sos-atlas-kit-ai-pack-2.zip", p));
     }
 
     #[test]
@@ -697,20 +722,20 @@ mod tests {
             b"library ".repeat(5000),
         );
         let data = kit(&base, &model, &part, &engine, &lib);
-        let z1 = base.join("korea-sos-atlas-kit-ai-pack-1.zip");
-        let z2 = base.join("korea-sos-atlas-kit-ai-pack-2 (1).zip");
+        let z1 = base.join("global-sos-atlas-kit-ai-pack-1.zip");
+        let z2 = base.join("global-sos-atlas-kit-ai-pack-2 (1).zip");
         zip(
             &z1,
             &[
-                ("KoreaSOSAtlasKit/data/models/MODELS.md", b"notice", true),
-                ("KoreaSOSAtlasKit/data/models/m-1.gguf", &model, false),
+                ("GlobalSOSAtlasKit/data/models/MODELS.md", b"notice", true),
+                ("GlobalSOSAtlasKit/data/models/m-1.gguf", &model, false),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/server",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/server",
                     &engine,
                     true,
                 ),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
                     &lib,
                     true,
                 ),
@@ -718,7 +743,7 @@ mod tests {
         );
         zip(
             &z2,
-            &[("KoreaSOSAtlasKit/data/models/m-2.gguf", &part, false)],
+            &[("GlobalSOSAtlasKit/data/models/m-2.gguf", &part, false)],
         );
         let dirs: Vec<PathBuf> = data
             .parent()
@@ -752,26 +777,26 @@ mod tests {
     fn wrong_or_foreign_zips_change_nothing() {
         let base = tmp("reject");
         let data = kit(&base, b"model", b"part", b"engine", b"lib");
-        let z2 = base.join("korea-sos-atlas-kit-ai-pack-2.zip");
+        let z2 = base.join("global-sos-atlas-kit-ai-pack-2.zip");
         zip(
             &z2,
-            &[("KoreaSOSAtlasKit/data/models/m-2.gguf", b"part", false)],
+            &[("GlobalSOSAtlasKit/data/models/m-2.gguf", b"part", false)],
         );
-        let z1 = base.join("korea-sos-atlas-kit-ai-pack-1.zip");
+        let z1 = base.join("global-sos-atlas-kit-ai-pack-1.zip");
         let no = AtomicBool::new(false);
 
         // A different model: hash check fails, nothing is placed.
         zip(
             &z1,
             &[
-                ("KoreaSOSAtlasKit/data/models/m-1.gguf", b"other", true),
+                ("GlobalSOSAtlasKit/data/models/m-1.gguf", b"other", true),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/server",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/server",
                     b"engine",
                     true,
                 ),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
                     b"lib",
                     true,
                 ),
@@ -785,19 +810,19 @@ mod tests {
         zip(
             &z1,
             &[
-                ("KoreaSOSAtlasKit/data/models/m-1.gguf", b"model", true),
+                ("GlobalSOSAtlasKit/data/models/m-1.gguf", b"model", true),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/server",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/server",
                     b"engine",
                     true,
                 ),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
                     b"lib",
                     true,
                 ),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/extra.dll",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/extra.dll",
                     b"x",
                     true,
                 ),
@@ -810,7 +835,7 @@ mod tests {
         // A missing file is reported by name.
         zip(
             &z1,
-            &[("KoreaSOSAtlasKit/data/models/m-1.gguf", b"model", true)],
+            &[("GlobalSOSAtlasKit/data/models/m-1.gguf", b"model", true)],
         );
         let err = install(&data, &[z1.clone(), z2.clone()], &no, &mut |_, _| {}).unwrap_err();
         assert!(err.contains("runtime/llama.cpp-x/"), "{err}");
@@ -819,14 +844,14 @@ mod tests {
         zip(
             &z1,
             &[
-                ("KoreaSOSAtlasKit/data/models/m-1.gguf", b"model", true),
+                ("GlobalSOSAtlasKit/data/models/m-1.gguf", b"model", true),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/server",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/server",
                     b"engine",
                     true,
                 ),
                 (
-                    "KoreaSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
                     b"lib",
                     true,
                 ),
@@ -838,18 +863,18 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
 
-    /// The real release zips: `KSAK_PACK_DIR=dist/release cargo test --release
+    /// The real release zips: `GSAK_PACK_DIR=dist/release cargo test --release
     /// real_release_packs -- --ignored`. Uses the release manifest with its
     /// engine entry moved to this platform.
     #[test]
     #[ignore]
     fn real_release_packs_install() {
-        let dir = PathBuf::from(std::env::var("KSAK_PACK_DIR").expect("KSAK_PACK_DIR"));
+        let dir = PathBuf::from(std::env::var("GSAK_PACK_DIR").expect("GSAK_PACK_DIR"));
         let base = tmp("real");
-        let data = base.join("KoreaSOSAtlasKit/data");
+        let data = base.join("GlobalSOSAtlasKit/data");
         fs::create_dir_all(&data).unwrap();
         let mut m: serde_json::Value = serde_json::from_slice(
-            &fs::read(dir.join("stage/atlas/KoreaSOSAtlasKit/data/assets.json")).unwrap(),
+            &fs::read(dir.join("stage/atlas/GlobalSOSAtlasKit/data/assets.json")).unwrap(),
         )
         .unwrap();
         let engine = m["engine"]["windows-x86_64"].take();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Korea SOS Atlas Kit terminal application.
+// Global SOS Atlas Kit terminal application.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use crossterm::{
     event::{
@@ -965,7 +965,7 @@ fn status_sections(
         kv(
             None,
             "버전",
-            format!("Korea SOS Atlas Kit v{}", env!("CARGO_PKG_VERSION")),
+            format!("Global SOS Atlas Kit v{}", env!("CARGO_PKG_VERSION")),
         ),
         kv(None, "위치", layout::plain(app_dir).display().to_string()),
         Note("구조 요청 서비스가 아닙니다. 공식 안내가 있으면 그 안내를 먼저 따르세요.".into()),

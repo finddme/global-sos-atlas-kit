@@ -19,7 +19,7 @@
 | 지도와 정보 화면·메인 메뉴 등 보이는 곳에 "Map data © OpenStreetMap and Organic Maps" 표시 | 지도 프로그램 창 왼쪽 아래와 정보 화면에 원래 고지 유지. 키트 앱에서는 Settings 화면, 지도 분류, 지도를 열 때 알림에 같은 문구 표시 |
 | Organic Maps·OpenStreetMap 표기마다 `https://organicmaps.app`, `https://openstreetmap.org/copyright` 링크 | 지도 프로그램은 누를 수 있는 링크로 표시. 키트 앱 Settings 화면과 README에 두 주소를 함께 표시(Windows Terminal에서는 주소를 눌러 열 수 있음) |
 | 출처 표시 없이 지도 파일을 배포하지 않기 | 위 표시와 이 문서, 원문 라이선스를 배포판에 함께 둠 |
-| 화이트라벨·리브랜딩 금지(별도 서면 허가 필요) | 이름·로고·지도 고지를 바꾸지 않음. 창 제목은 "Organic Maps · Korea SOS Atlas Kit 사용성 개선판"으로 Organic Maps 이름을 유지하고 수정판임만 덧붙임. 지도 파일을 키트 자체 지도라고 표기하지 않음 |
+| 화이트라벨·리브랜딩 금지(별도 서면 허가 필요) | 이름·로고·지도 고지를 바꾸지 않음. 창 제목은 "Organic Maps · Global SOS Atlas Kit 사용성 개선판"으로 Organic Maps 이름을 유지하고 수정판임만 덧붙임. 지도 파일을 키트 자체 지도라고 표기하지 않음 |
 
 지도 데이터에는 OpenStreetMap(ODbL), Wikipedia 문구(CC BY-SA 4.0), 지형 자료 등 원래 출처가 들어 있습니다. 한국어 지명은 원래 지도 데이터 그대로이며 별도로 번역·편집하지 않았습니다.
 

@@ -3,7 +3,7 @@
 This module is derived from **Please read this for me (pleasereadthisforme)**:
 https://github.com/pleasereadthisforme/pleasereadthisforme
 
-License: **AGPL-3.0-only**. This is a manually maintained Korea SOS Atlas Kit derivative, not an automatic upstream mirror. Upstream's own code/license notices and contributor identity are not replaced by a claim that Korea SOS Atlas Kit originally authored the imported implementation.
+License: **AGPL-3.0-only**. This is a manually maintained Global SOS Atlas Kit derivative, not an automatic upstream mirror. Upstream's own code/license notices and contributor identity are not replaced by a claim that Global SOS Atlas Kit originally authored the imported implementation.
 
 Observed upstream HEAD: `05b5e51ac4944f9927f8aefc84bc339ab3cdb4a8`.
 Port date: 2026-11-14. Inputs were read from the local working files; [search-provenance.json](search-provenance.json) records their actual SHA-256 hashes, without assuming the worktree equals HEAD.

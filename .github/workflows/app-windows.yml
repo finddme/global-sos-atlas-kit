@@ -1,4 +1,4 @@
-# Builds the Korea SOS Atlas Kit app (korea-sos-atlas-kit.exe) for Windows x64
+# Builds the Global SOS Atlas Kit app (global-sos-atlas-kit.exe) for Windows x64
 # from this repository and, once SignPath is set up, has it code signed.
 #
 # The build uses the same toolchain as dev/release.sh: Rust 1.90.0 with the
@@ -70,20 +70,20 @@ jobs:
           L="$RUNNER_TEMP/$LLVM_MINGW/bin"
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$L/x86_64-w64-mingw32-clang"
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static"
-          export RC="$L/llvm-rc" KSAK_REQUIRE_VERSIONINFO=1
+          export RC="$L/llvm-rc" GSAK_REQUIRE_VERSIONINFO=1
           cargo build --release --locked --target "$TARGET"
           mkdir -p out
-          cp "target/$TARGET/release/korea-sos-atlas-kit.exe" out/
+          cp "target/$TARGET/release/global-sos-atlas-kit.exe" out/
           # File properties must be present: SignPath checks them on every build.
-          "$L/llvm-readobj" --coff-resources out/korea-sos-atlas-kit.exe | grep -q VERSIONINFO
-          (cd out && sha256sum korea-sos-atlas-kit.exe | tee korea-sos-atlas-kit.exe.sha256)
+          "$L/llvm-readobj" --coff-resources out/global-sos-atlas-kit.exe | grep -q VERSIONINFO
+          (cd out && sha256sum global-sos-atlas-kit.exe | tee global-sos-atlas-kit.exe.sha256)
 
       - name: Upload unsigned build
         id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: korea-sos-atlas-kit-windows-x64-unsigned
-          path: out/korea-sos-atlas-kit.exe
+          name: global-sos-atlas-kit-windows-x64-unsigned
+          path: out/global-sos-atlas-kit.exe
           if-no-files-found: error
 
   sign:
@@ -112,6 +112,6 @@ jobs:
       - name: Upload signed build
         uses: actions/upload-artifact@v4
         with:
-          name: korea-sos-atlas-kit-windows-x64-signed
-          path: signed/korea-sos-atlas-kit.exe
+          name: global-sos-atlas-kit-windows-x64-signed
+          path: signed/global-sos-atlas-kit.exe
           if-no-files-found: error

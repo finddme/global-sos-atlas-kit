@@ -6,8 +6,8 @@
 //! is hidden, and that choice is kept).
 use super::*;
 
-const STAMP: &str = "korea-sos-places.stamp";
-const PREFIX: &str = "korea-sos-";
+const STAMP: &str = "global-sos-places.stamp";
+const PREFIX: &str = "global-sos-";
 /// Hidden below this zoom so the country view stays readable and fast.
 const MIN_ZOOM: u8 = 13;
 const PROVINCES: &[&str] = &[
@@ -207,18 +207,18 @@ mod tests {
             ),
         ];
         assert_eq!(write(&dir, &docs).unwrap(), 2);
-        let seoul = fs::read_to_string(dir.join("korea-sos-01.kml")).unwrap();
+        let seoul = fs::read_to_string(dir.join("global-sos-01.kml")).unwrap();
         assert!(seoul.contains("<name>대피시설 · 서울특별시</name>"));
         assert!(seoul.contains("시청 &lt;지하&gt; &amp; 역"));
         assert!(seoul.contains("<coordinates>126.9777000,37.5662000</coordinates>"));
         assert!(seoul.contains("<mwm:icon>Building</mwm:icon>"));
-        let busan = fs::read_to_string(dir.join("korea-sos-02.kml")).unwrap();
+        let busan = fs::read_to_string(dir.join("global-sos-02.kml")).unwrap();
         assert!(busan.contains("<mwm:icon>Water</mwm:icon>") && busan.contains("#placemark-blue"));
         // the viewer may resave a list (e.g. hidden); the same data is not rewritten
-        fs::write(dir.join("korea-sos-01.kml"), "resaved by viewer").unwrap();
+        fs::write(dir.join("global-sos-01.kml"), "resaved by viewer").unwrap();
         write(&dir, &docs).unwrap();
         assert_eq!(
-            fs::read_to_string(dir.join("korea-sos-01.kml")).unwrap(),
+            fs::read_to_string(dir.join("global-sos-01.kml")).unwrap(),
             "resaved by viewer"
         );
         assert_eq!(fs::read_to_string(dir.join("my-own.kml")).unwrap(), "user");

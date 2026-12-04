@@ -5,17 +5,17 @@
 //! The resource is compiled with `llvm-rc` (shipped with llvm-mingw; also in
 //! LLVM for Windows) or `rc` (Windows SDK). Set `RC` to choose one. Without a
 //! resource compiler the build continues without file properties, unless
-//! `KSAK_REQUIRE_VERSIONINFO=1` (release and CI builds) makes that an error.
+//! `GSAK_REQUIRE_VERSIONINFO=1` (release and CI builds) makes that an error.
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=RC");
-    println!("cargo:rerun-if-env-changed=KSAK_REQUIRE_VERSIONINFO");
+    println!("cargo:rerun-if-env-changed=GSAK_REQUIRE_VERSIONINFO");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let required = env::var("KSAK_REQUIRE_VERSIONINFO").as_deref() == Ok("1");
+    let required = env::var("GSAK_REQUIRE_VERSIONINFO").as_deref() == Ok("1");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let version = env::var("CARGO_PKG_VERSION").unwrap();
     let nums: Vec<u16> = version
@@ -40,14 +40,14 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "ProductName", "Korea SOS Atlas Kit"
+      VALUE "ProductName", "Global SOS Atlas Kit"
       VALUE "ProductVersion", "{version}"
-      VALUE "FileDescription", "Korea SOS Atlas Kit"
+      VALUE "FileDescription", "Global SOS Atlas Kit"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "korea-sos-atlas-kit"
-      VALUE "OriginalFilename", "korea-sos-atlas-kit.exe"
+      VALUE "InternalName", "global-sos-atlas-kit"
+      VALUE "OriginalFilename", "global-sos-atlas-kit.exe"
       VALUE "CompanyName", "finddme"
-      VALUE "LegalCopyright", "finddme. AGPL-3.0-only. https://github.com/finddme/korea-sos-atlas-kit"
+      VALUE "LegalCopyright", "finddme. AGPL-3.0-only. https://github.com/finddme/global-sos-atlas-kit"
     END
   END
   BLOCK "VarFileInfo"

@@ -3,7 +3,7 @@
 //! location so a copied folder (USB or local disk) works on any machine.
 //!
 //! Portable layout (release):          Development layout:
-//!   korea-sos-atlas-kit[.exe]           <project>/target/release/korea-sos-atlas-kit
+//!   global-sos-atlas-kit[.exe]           <project>/target/release/global-sos-atlas-kit
 //!   data/assets.json                    <project>/dev/assets.json
 //!   data/content-library/               <project>/dev/content-library/
 //!   data/models/, data/runtime/         <project>/dev/models/, dev/runtime/
@@ -74,6 +74,12 @@ pub struct AiAssets {
     /// Shared libraries the engine loads (llama.cpp's `llama-server.exe` is a
     /// small launcher; the inference code lives in these files).
     pub engine_libs: Vec<Asset>,
+}
+
+/// This edition's folder under the per-user state/app-data directory. The
+/// Korea edition keeps its own folder beside it; the two never share files.
+pub fn app_data_dir_from(base: &Path) -> PathBuf {
+    base.join("global-sos-atlas-kit")
 }
 
 pub fn platform() -> String {
@@ -215,10 +221,17 @@ pub fn ai_unavailable_reason(data: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_data_dir_is_separate_from_the_korea_edition() {
+        let p = app_data_dir_from(Path::new("/home/u/.local/state"));
+        assert_eq!(p, Path::new("/home/u/.local/state/global-sos-atlas-kit"));
+    }
+
     use std::fs;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ksak-layout-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("gsak-layout-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

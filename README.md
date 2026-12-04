@@ -1,4 +1,4 @@
-# Korea SOS Atlas Kit
+# Global SOS Atlas Kit
 
 인터넷이 끊긴 상황에서도 PC로 한국어 재난/생존 자료를 검색/열람하고 가까운 대피시설과 오프라인 지도를 확인하는 휴대용 앱. USB나 아무 폴더에 복사해 설치 없이 실행한다.
 
@@ -51,12 +51,12 @@ Organic Maps 이름/로고/지도 고지는 그대로 유지하고 창 제목과
 
 ### 1. 받기
 
-[Releases](https://github.com/finddme/korea-sos-atlas-kit/releases) 페이지에서 필요한 파일을 받는다.
+[Releases](https://github.com/finddme/global-sos-atlas-kit/releases) 페이지에서 필요한 파일을 받는다.
 
 | 구성 | 받을 파일 | 크기 | 할 수 있는 것 |
 |---|---|---|---|
-| **Atlas** | `korea-sos-atlas-kit-atlas-windows-x64.zip` | 약 430MB | 자료 검색/열람, 대피시설 찾기, 지도 |
-| **Atlas + AI** | 위 파일 + `korea-sos-atlas-kit-ai-pack-1.zip` + `korea-sos-atlas-kit-ai-pack-2.zip` | 약 3.2GB | Atlas 기능 + 로컬 AI 답변 |
+| **Atlas** | `global-sos-atlas-kit-atlas-windows-x64.zip` | 약 430MB | 자료 검색/열람, 대피시설 찾기, 지도 |
+| **Atlas + AI** | 위 파일 + `global-sos-atlas-kit-ai-pack-1.zip` + `global-sos-atlas-kit-ai-pack-2.zip` | 약 3.2GB | Atlas 기능 + 로컬 AI 답변 |
 
 - AI 없이도 자료/대피시설/지도는 모두 쓸 수 있다.
 - AI 추가팩은 나중에 받아 더해도 된다.
@@ -70,12 +70,12 @@ Organic Maps 이름/로고/지도 고지는 그대로 유지하고 창 제목과
    1. 받은 파일이 맞는지 먼저 확인. PowerShell에서 `Get-FileHash 파일이름`을 실행해 Releases의 `SHA256SUMS.txt` 값과 비교.
    2. zip을 마우스 오른쪽 단추로 누르고 **속성** 선택.
    3. **일반** 탭 아래 "보안" 줄의 **차단 해제** 체크 → **확인**. 이 줄이 없으면 이미 해제된 상태.
-2. `korea-sos-atlas-kit-atlas-windows-x64.zip`을 마우스 오른쪽 단추로 누르고 **압축 풀기** 선택.
-3. 원하는 위치(예: `D:\` 또는 USB 드라이브) 지정. 풀고 나면 `KoreaSOSAtlasKit` 폴더가 생긴다.
+2. `global-sos-atlas-kit-atlas-windows-x64.zip`을 마우스 오른쪽 단추로 누르고 **압축 풀기** 선택.
+3. 원하는 위치(예: `D:\` 또는 USB 드라이브) 지정. 풀고 나면 `GlobalSOSAtlasKit` 폴더가 생긴다.
 
 ### 3. 실행
 
-`KoreaSOSAtlasKit\korea-sos-atlas-kit.exe`를 더블클릭하면 검은 창(터미널)에 앱이 열린다.
+`GlobalSOSAtlasKit\global-sos-atlas-kit.exe`를 더블클릭하면 검은 창(터미널)에 앱이 열린다.
 
 - **"Windows의 PC 보호" 창이 뜨면**: 인터넷에서 받은 서명 없는 프로그램이라 Windows가 확인을 요청하는 것. **추가 정보** → **실행** 클릭. 다음부터는 뜨지 않게 하려면 위 2의 차단 해제 참고.
   - 받은 파일이 맞는지는 Releases의 `SHA256SUMS.txt`와 비교해 확인(PowerShell: `Get-FileHash 파일이름`).
@@ -85,15 +85,15 @@ Organic Maps 이름/로고/지도 고지는 그대로 유지하고 창 제목과
 ### 4. AI 추가팩 설치 (Atlas + AI)
 
 1. AI 추가팩 zip 2개(`ai-pack-1`, `ai-pack-2`)는 받은 그대로 둔다.
-   - 앱이 zip을 찾는 위치: **다운로드 폴더**, `KoreaSOSAtlasKit` 폴더, 그 위 폴더들.
-   - 다른 곳에 받았다면 zip 2개를 `KoreaSOSAtlasKit` 폴더로 이동.
+   - 앱이 zip을 찾는 위치: **다운로드 폴더**, `GlobalSOSAtlasKit` 폴더, 그 위 폴더들.
+   - 다른 곳에 받았다면 zip 2개를 `GlobalSOSAtlasKit` 폴더로 이동.
 2. 앱에서 `p`를 누르면(또는 AI 칸에 질문을 쓰고 `Enter`) 찾은 zip 2개를 보여 주고 설치 여부를 묻는다.
    - `Enter`: zip 압축 해제 → 모든 파일의 SHA-256 확인 → AI 켜기.
    - 약 3GB 여유 공간 필요. 몇 분 걸릴 수 있다.
    - `p`로 취소 가능. 취소하거나 확인에 실패하면 키트 폴더는 설치 전 상태 그대로 남는다.
 3. 설치가 끝나면 받은 zip 2개는 지워도 된다. 폴더째 USB에 복사하면 AI도 함께 옮겨진다.
 
-zip 3개를 같은 위치에 직접 풀어도 된다. 세 zip 모두 안에 `KoreaSOSAtlasKit` 폴더가 있어 한 폴더로 합쳐진다. 이 경우 `data\models`에 모델 파일 2개가 있어야 한다.
+zip 3개를 같은 위치에 직접 풀어도 된다. 세 zip 모두 안에 `GlobalSOSAtlasKit` 폴더가 있어 한 폴더로 합쳐진다. 이 경우 `data\models`에 모델 파일 2개가 있어야 한다.
 
 ## 사용 설명서
 
@@ -228,8 +228,8 @@ AI는 PC 안에서 도는 소형 모델이라 대형 AI보다 느리고 답변�
 자료의 날짜/수치/연락처는 수집 시점 기준. 실시간 경보/통제/대피소 개방 여부는 재난 방송과 현장 안내를 따를 것.
 
 ```text
-KoreaSOSAtlasKit/
-  korea-sos-atlas-kit.exe       실행 파일
+GlobalSOSAtlasKit/
+  global-sos-atlas-kit.exe       실행 파일
   README.md, LICENSING.md, LICENSES/
   data/
     assets.json                 AI 모델·엔진·지도 프로그램의 SHA-256 목록
@@ -245,13 +245,13 @@ KoreaSOSAtlasKit/
 |---|---|
 | "Windows의 PC 보호" 창이 뜸 | **추가 정보** → **실행**. 받은 파일이 맞는지는 `SHA256SUMS.txt`로 확인. 압축을 풀기 전에 zip의 차단을 해제하면 뜨지 않음([설치하기 2](#2-압축-풀기)) |
 | "추가 정보" 단추 없이 실행이 막힘 | Windows 11의 스마트 앱 컨트롤이 켜진 PC에서는 서명 없는 앱이 차단될 수 있음. 현재 배포판은 서명이 없어 이 경우 실행 불가 |
-| AI를 켜면 "AI 추가팩이 없습니다" | AI 추가팩 zip 2개를 받아 다운로드 폴더나 `KoreaSOSAtlasKit` 폴더에 두고 다시 `p`. 파일 이름을 바꿨다면 `korea-sos-atlas-kit-ai-pack-1.zip`, `-2.zip`으로 복원 |
+| AI를 켜면 "AI 추가팩이 없습니다" | AI 추가팩 zip 2개를 받아 다운로드 폴더나 `GlobalSOSAtlasKit` 폴더에 두고 다시 `p`. 파일 이름을 바꿨다면 `global-sos-atlas-kit-ai-pack-1.zip`, `-2.zip`으로 복원 |
 | AI 추가팩 설치가 "해시가 … 다릅니다"로 멈춤 | 받는 중 파일이 손상됐거나 다른 버전의 zip. Atlas와 같은 릴리스의 AI 추가팩을 다시 받기 |
-| "저장 공간이 부족합니다" | 키트가 있는 드라이브에 약 3GB 확보. 또는 여유가 있는 드라이브로 `KoreaSOSAtlasKit` 폴더를 옮긴 뒤 다시 `p` |
+| "저장 공간이 부족합니다" | 키트가 있는 드라이브에 약 3GB 확보. 또는 여유가 있는 드라이브로 `GlobalSOSAtlasKit` 폴더를 옮긴 뒤 다시 `p` |
 | AI가 메모리 부족이라며 켜지지 않음 | 브라우저 창 등 다른 프로그램을 닫은 뒤 다시 `p` |
 | 지도가 열리지 않거나 하얀 화면 | 지도 창을 닫고 다시 `4`. 그래픽 문제로 바로 꺼지면 앱이 CPU 렌더링으로 다시 연다. 그래픽 카드로 되돌리려면 `[3 Status]`에서 `[g Use graphics card]` |
 | 한글이 깨지거나 칸이 어긋남 | Windows Terminal에서 실행하거나 창 크기 확대 |
-| AI가 실제로 도는지 화면 없이 확인 | 명령 프롬프트에서 `korea-sos-atlas-kit.exe --ai-check` |
+| AI가 실제로 도는지 화면 없이 확인 | 명령 프롬프트에서 `global-sos-atlas-kit.exe --ai-check` |
 
 ## 소스에서 빌드
 
@@ -268,7 +268,7 @@ Rust(Cargo) 필요.
 
 자료/모델/지도 데이터는 크기와 권리 조건 때문에 이 저장소에 넣지 않고 배포판으로 제공한다.
 
-배포판의 앱 실행 파일 `korea-sos-atlas-kit.exe`는 GitHub Actions([.github/workflows/app-windows.yml](.github/workflows/app-windows.yml))가 이 저장소의 소스에서 빌드한다.
+배포판의 앱 실행 파일 `global-sos-atlas-kit.exe`는 GitHub Actions([.github/workflows/app-windows.yml](.github/workflows/app-windows.yml))가 이 저장소의 소스에서 빌드한다.
 
 - 빌드 도구: 버전을 고정한 Rust 1.90.0과 llvm-mingw(SHA-256 확인)
 - 파일 속성에 제품명과 버전 포함
