@@ -1,15 +1,17 @@
-# 로컬 AI 모델 출처와 고지
+# Local AI model: source and notices
 
-## Gemma 4 E2B IT · Q4_0 (2026-11-17 검증)
+The AI is off in the current build and no AI pack has been released for this edition. The model below is the one inherited from the Korea edition; it is the baseline for the model comparison that will choose this edition's model.
 
-- 원 모델: Google / Google DeepMind, [모델 카드](https://huggingface.co/google/gemma-4-E2B-it).
-- GGUF 변환·배포: [ggml-org/gemma-4-E2B-it-GGUF](https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF).
-- 고정 리비전: `2a8538c2e2d4687953a86c422c7c623cfd022880`.
-- 파일: `gemma-4-E2B-it-Q4_0.gguf` / 2,841,481,184바이트.
-- SHA-256: `8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52`. 배포처 LFS 해시와 다운로드 파일을 대조했다.
-- 라이선스: Apache-2.0. [라이선스 전문](Apache-2.0.txt)을 보존한다. 원저작자 고지·동봉 NOTICE가 있다면 유지하고, 자체 수정시 변경 사실을 표시한다. 모델 제공자와 GGUF 제공자를 Global SOS Atlas Kit의 제작자로 표시하거나 보증을 주장하지 않는다.
-- Global SOS Atlas Kit는 이 GGUF를 추가 학습/가중치 수정하지 않았다. 앱의 프롬프트·검색 처리만 별도로 작성한다. 멀티모달 프로젝터는 이번 텍스트 전용 구성에 포함하지 않는다.
-- 배포판의 AI 추가팩은 GitHub Releases의 파일당 2GB 제한 때문에 이 GGUF를 llama.cpp의 `llama-gguf-split`으로 두 조각(`gemma4-E2B-Q4_0-00001-of-00002.gguf`, `-00002-of-00002.gguf`)으로 나눈 것이다. 가중치와 텐서는 바꾸지 않았고 llama.cpp가 두 조각을 하나의 모델로 읽는다. 조각별 SHA-256은 배포판 `data/assets.json`에 있다.
-- GGUF 배포처의 [원 모델 리비전 기록](https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/blob/2a8538c2e2d4687953a86c422c7c623cfd022880/.src_sha)도 참조한다. 배포시 위 출처 URL·리비전·해시와 라이선스 전문을 유지한다.
+## Gemma 4 E2B IT · Q4_0 (verified 2026-11-17)
 
-앱 소스의 AGPL-3.0-only와 모델 가중치의 Apache-2.0는 서로 별도다. 이 문서는 모델의 정확도 보증이나 의료·재난 기관의 인증을 뜻하지 않는다.
+- Original model: Google / Google DeepMind, [model card](https://huggingface.co/google/gemma-4-E2B-it).
+- GGUF conversion and distribution: [ggml-org/gemma-4-E2B-it-GGUF](https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF).
+- Pinned revision: `2a8538c2e2d4687953a86c422c7c623cfd022880`.
+- File: `gemma-4-E2B-it-Q4_0.gguf`, 2,841,481,184 bytes.
+- SHA-256: `8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52`, checked against the distributor's LFS hash.
+- Licence: Apache-2.0; the [full text](Apache-2.0.txt) is kept. Original notices are kept, and any change of ours would be marked. Neither the model's authors nor the GGUF distributor are presented as makers of Global SOS Atlas Kit or as endorsing it.
+- The weights are not fine-tuned or modified. Only the app's prompts and search handling are ours. The multimodal projector is not included (text only).
+- Because GitHub Releases limits a file to 2 GB, an AI pack splits this GGUF into two parts with llama.cpp's `llama-gguf-split`. Weights and tensors are unchanged and llama.cpp reads the two parts as one model. Each part's SHA-256 is in the release's `data/assets.json`.
+- See also the distributor's [record of the original model revision](https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/blob/2a8538c2e2d4687953a86c422c7c623cfd022880/.src_sha).
+
+The app source (AGPL-3.0-only) and the model weights (Apache-2.0) are licensed separately. This file is not a guarantee of the model's accuracy or a certification by any medical or emergency body.

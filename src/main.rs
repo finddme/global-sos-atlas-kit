@@ -105,6 +105,9 @@ fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
 fn browse(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
     search(docs, query, cat)
 }
+/// Wraps to `width` display columns, breaking between words. A word that is
+/// wider than the line (an address, a path, text without spaces) is split by
+/// characters. Leading indentation of a line is kept; the space at a break is dropped.
 fn wrap(s: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
     for line in s.lines() {
@@ -113,9 +116,22 @@ fn wrap(s: &str, width: usize) -> Vec<String> {
         for c in line.chars() {
             let w = c.width().unwrap_or(0);
             if used + w > width && !part.is_empty() {
-                out.push(part);
-                part = String::new();
-                used = 0
+                // Break at the last space after the indentation, if there is one.
+                let indent = part.len() - part.trim_start().len();
+                let rest = match part[indent..].rfind(' ') {
+                    Some(at) if c != ' ' => {
+                        let tail = part[indent + at + 1..].to_string();
+                        part.truncate(indent + at);
+                        tail
+                    }
+                    _ => String::new(),
+                };
+                out.push(part.trim_end().to_string());
+                used = str_width(&rest) as usize;
+                part = rest;
+                if c == ' ' {
+                    continue;
+                }
             }
             part.push(c);
             used += w
@@ -2558,6 +2574,37 @@ mod tests {
                 assert!(top.contains(tail), "{w}x{h} {phase}: {top}");
             }
         }
+    }
+
+    #[test]
+    fn wrap_breaks_between_words_and_only_splits_what_cannot_fit() {
+        let text = "Only public material that may be redistributed, translated and edited";
+        let lines = wrap(text, 20);
+        assert_eq!(
+            lines,
+            [
+                "Only public material",
+                "that may be",
+                "redistributed,",
+                "translated and",
+                "edited"
+            ]
+        );
+        assert!(lines.iter().all(|l| str_width(l) <= 20));
+        // A token longer than the line (address, path) is still split by characters.
+        assert_eq!(
+            wrap("see https://example.invalid/a/long/path now", 12),
+            ["see", "https://exam", "ple.invalid/", "a/long/path", "now"]
+        );
+        // Text without spaces (CJK) keeps filling the line; indentation and blank lines stay.
+        assert_eq!(
+            wrap("\u{6c34}\u{3092}\u{6cb8}\u{304b}\u{3059}", 4),
+            ["\u{6c34}\u{3092}", "\u{6cb8}\u{304b}", "\u{3059}"]
+        );
+        assert_eq!(
+            wrap("  - item one two\n\nnext", 10),
+            ["  - item", "one two", "", "next"]
+        );
     }
 
     #[test]
