@@ -29,9 +29,6 @@ pub(super) fn report(root: &Path) -> Result<String, Error> {
         0
     };
     let local_total = library::load_default_local(root)?.len();
-    let shelters = shelters::load(root)?.len();
-    let medical = medical_facilities::load(root)?.len();
-    let water = water_facilities::load(root)?.len();
     let (all, _) = load(root)?;
 
     let tsv = fs::read_to_string(root.join("coverage.tsv"))?;
@@ -80,13 +77,9 @@ pub(super) fn report(root: &Path) -> Result<String, Error> {
         "| 로컬 전용 문서(국제기구·지자체 등) | {} | 불가 — 수정 금지·사전 서면 허가 필요 또는 이용 조건 확인 불가 |\n",
         local_total - manuals
     ));
-    s.push_str(&format!(
-        "| 공식 시설 (대피 {shelters} · 급수 {water} · 의료 {medical}) | {} | 가능 — 공공데이터포털 \"이용허락범위 제한 없음\" |\n",
-        shelters + water + medical
-    ));
     s.push_str(&format!("| **합계** | **{}** | |\n\n", all.len()));
     s.push_str(&format!(
-        "공개판에 넣을 수 있는 본문은 공개 승인 {}개 문서, 공개 승인 교범 {public_manuals}항목과 공식 시설 데이터다. 로컬 전용 {}개는 공개판에서 빠진다.\n\n",
+        "공개판에 넣을 수 있는 본문은 공개 승인 {}개 문서, 공개 승인 교범 {public_manuals}항목이다. 로컬 전용 {}개는 공개판에서 빠진다.\n\n",
         approved.len(),
         local_total
     ));
@@ -112,6 +105,15 @@ pub(super) fn report(root: &Path) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_lists_no_facility_counts() {
+        let root = crate::project_root().join("dev/content-library");
+        let text = report(&root).unwrap();
+        for word in ["시설", "shelter", "Shelter", "급수", "응급의료", "facilit"] {
+            assert!(!text.contains(word), "{word}");
+        }
+    }
 
     #[test]
     fn status_file_is_current() {

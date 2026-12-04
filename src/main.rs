@@ -39,20 +39,15 @@ mod clipboard;
 mod console_width;
 mod energy_calc;
 mod evidence_bundles;
-mod facility_view;
 mod grounding;
 mod layout;
 mod library;
-mod map_places;
 mod maps;
-mod medical_facilities;
 mod search_processing;
-mod shelters;
 mod status;
 mod topic_hints;
-mod water_facilities;
 const URI_ESC: &percent_encoding::AsciiSet = &CONTROLS.add(b' ').add(b'%').add(b'#').add(b'?');
-const CATS: [&str; 12] = [
+const CATS: [&str; 11] = [
     "전체",
     "식수",
     "식량·조리",
@@ -64,7 +59,6 @@ const CATS: [&str; 12] = [
     "위생",
     "지도",
     "통신",
-    "대피시설",
 ];
 #[derive(Deserialize)]
 struct Pack {
@@ -90,8 +84,6 @@ struct Source {
 }
 #[derive(Serialize)]
 struct Doc {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    location: Option<shelters::Location>,
     id: String,
     title: String,
     categories: Vec<String>,
@@ -112,9 +104,6 @@ fn load(root: &Path) -> Result<(Vec<Doc>, PathBuf), Box<dyn std::error::Error>> 
     if root.join("approved.json").exists() {
         let (mut docs, path) = library::load_approved(root)?;
         docs.extend(library::load_public_manuals(root)?);
-        docs.extend(shelters::load(root)?);
-        docs.extend(medical_facilities::load(root)?);
-        docs.extend(water_facilities::load(root)?);
         docs.extend(library::load_default_local(root)?);
         return Ok((docs, path));
     }
@@ -203,7 +192,6 @@ fn load(root: &Path) -> Result<(Vec<Doc>, PathBuf), Box<dyn std::error::Error>> 
             utf8_percent_encode(&pdf.to_string_lossy(), URI_ESC)
         );
         docs.push(Doc {
-            location: None,
             id: m.id,
             title: m.title,
             categories: m
@@ -229,21 +217,11 @@ fn load(root: &Path) -> Result<(Vec<Doc>, PathBuf), Box<dyn std::error::Error>> 
     Ok((docs, pdf))
 }
 fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
-    let near = shelters::origin(docs, query).map(|o| (o.lat, o.lon));
     let q = query.case_fold().collect::<String>();
-    // `@place words` names the origin; it is not a text filter.
-    let place = shelters::place_query(query).is_some() && near.is_some();
-    let words = q
-        .split_whitespace()
-        .filter(|s| !place && (near.is_none() || !s.starts_with('@')))
-        .collect::<Vec<_>>();
-    let mut result: Vec<_> = docs
-        .iter()
+    let words = q.split_whitespace().collect::<Vec<_>>();
+    docs.iter()
         .enumerate()
         .filter(|(_, d)| {
-            if near.is_some() && d.location.is_none() {
-                return false;
-            }
             if cat != "전체" && !d.categories.iter().any(|c| c == cat) {
                 return false;
             }
@@ -253,27 +231,13 @@ fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
             let s = format!("{} {}", d.title, d.body)
                 .case_fold()
                 .collect::<String>();
-            (cat == "전체" || d.categories.iter().any(|c| c == cat))
-                && words.iter().all(|w| s.contains(w))
+            words.iter().all(|w| s.contains(w))
         })
         .map(|(i, _)| i)
-        .collect();
-    if let Some(origin) = near {
-        result.sort_by(|a, b| {
-            shelters::distance(origin, docs[*a].location.as_ref().unwrap()).total_cmp(
-                &shelters::distance(origin, docs[*b].location.as_ref().unwrap()),
-            )
-        });
-    }
-    result
-}
-// TUI browsing has explicit category routing; --dump retains the full catalog contract.
-fn browse(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
-    let facilities = cat == "대피시설";
-    search(docs, query, cat)
-        .into_iter()
-        .filter(|i| docs[*i].id.starts_with("shelter:") == facilities)
         .collect()
+}
+fn browse(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
+    search(docs, query, cat)
 }
 fn wrap(s: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
@@ -668,17 +632,6 @@ fn show_source(a: &mut App, docs: &[Doc], k: usize) {
         docs[a.collection[k]].title
     );
 }
-fn thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
 enum StatusLine {
     /// Muted explanatory text.
     Note(String),
@@ -875,30 +828,14 @@ fn status_sections(
     memory.push(Note("AI는 답할 때 약 1.6GB를 씁니다.".into()));
 
     // Content
-    let count = |prefix: &str| docs.iter().filter(|d| d.title.starts_with(prefix)).count();
-    let facilities = docs.iter().filter(|d| d.id.starts_with("shelter:")).count();
-    let manuals = docs
-        .iter()
-        .filter(|d| d.id.contains(':') && !d.id.starts_with("shelter:"))
-        .count();
-    let guides = docs.len() - facilities - manuals;
+    let manuals = docs.iter().filter(|d| d.id.contains(':')).count();
+    let guides = docs.len() - manuals;
     let local = content.join("default-local.json").exists();
     let content_lines = vec![
         kv(
             None,
             "자료",
             format!("{}건 (안내 {guides} · 교범 {manuals})", guides + manuals),
-        ),
-        kv(None, "시설", format!("{}곳", thousands(facilities))),
-        kv(
-            None,
-            "",
-            format!(
-                "대피 {} · 급수 {} · 의료 {}",
-                thousands(count("[민방위]")),
-                thousands(count("[비상급수]")),
-                thousands(count("[응급의료"))
-            ),
         ),
         if local {
             kv(
@@ -1286,12 +1223,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
         4,
         edge + 2,
         &format!(
-            " {} / {} ",
-            if CATS[a.cat] == "대피시설" {
-                "Facilities"
-            } else {
-                "Documents"
-            },
+            " Documents / {} ",
             // While searching, show the share of the whole category: "5 of 404".
             if a.query.is_empty() || a.cat_total <= rows.len() {
                 rows.len().to_string()
@@ -1302,26 +1234,18 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
         w - edge - 3,
         style(Some(51)),
     );
-    let origin_note: String;
     put(
         f,
         5,
         edge + 2,
-        if CATS[a.cat] == "대피시설" {
-            origin_note = shelters::origin(docs, &a.query)
-                .map(|o| format!("기준 위치: {}", o.label))
-                .unwrap_or_else(|| {
-                    "Facility names / addresses · @동네·주소 또는 @위도,경도 → 가까운 순".into()
-                });
-            &origin_note
-        } else if CATS[a.cat] == "지도" {
+        if CATS[a.cat] == "지도" {
             if str_width(maps::MAP_ATTRIBUTION) <= w - edge - 4 {
                 maps::MAP_ATTRIBUTION
             } else {
                 "Map data © OpenStreetMap and Organic Maps · Links: [3 Status]"
             }
         } else {
-            "Guides · Facilities: 대피시설"
+            "Guides"
         },
         w - edge - 4,
         muted,
@@ -1359,17 +1283,7 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             f,
             6 + i as u16,
             edge + 2,
-            &match (
-                shelters::origin(docs, &a.query).map(|o| (o.lat, o.lon)),
-                docs[*index].location.as_ref(),
-            ) {
-                (Some(origin), Some(p)) => format!(
-                    "{:.2}km 직선 · {}",
-                    shelters::distance(origin, p),
-                    docs[*index].title
-                ),
-                _ => docs[*index].title.clone(),
-            },
+            &docs[*index].title,
             w - edge - 5,
             if a.selected == start + i {
                 style(Some(51))
@@ -1479,9 +1393,6 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             put(f, split + 5 + i as u16, 2, t, bw, normal)
         }
         put(f, bottom - 1, 20, "[Source file]", 15, normal);
-        if d.location.is_some() {
-            put(f, bottom - 1, 44, "[m Map destination]", 20, normal);
-        }
         put(
             f,
             bottom - 1,
@@ -2199,12 +2110,7 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                             a.notice = open_folder(&licenses_dir(pdf))
                         }
                         KeyCode::Char('c') => copy_current(&mut a, docs, &ai_raw),
-                        KeyCode::Char('4') => a.notice = maps::launch(pdf, &docs),
-                        KeyCode::Char('m') => {
-                            if let Some(i) = a.opened {
-                                a.notice = maps::destination(pdf, docs[i].location.as_ref(), &docs);
-                            }
-                        }
+                        KeyCode::Char('4') => a.notice = maps::launch(pdf),
                         KeyCode::Char('/') if a.view < 2 => {
                             a.draft = a.query.clone();
                             a.editing = true
@@ -2302,7 +2208,7 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                                     a.ai_editing = true;
                                     a.editing = false;
                                 }
-                                0 if n == 3 => a.notice = maps::launch(pdf, &docs),
+                                0 if n == 3 => a.notice = maps::launch(pdf),
                                 0 => {
                                     a.view = if n == 1 {
                                         if a.view == 1 {
@@ -2342,15 +2248,6 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                                 6 => {
                                     a.info = !a.info;
                                     a.offset = 0
-                                }
-                                7 => {
-                                    if let Some(i) = a.opened {
-                                        a.notice = maps::destination(
-                                            pdf,
-                                            docs[i].location.as_ref(),
-                                            &docs,
-                                        );
-                                    }
                                 }
                                 _ => {}
                             }
@@ -2633,107 +2530,6 @@ mod tests {
     }
 
     #[test]
-    fn tui_facility_routing_fields_and_scrolling() {
-        let root = crate::project_root().join("dev/content-library");
-        let (docs, _) = load(&root).unwrap();
-        let guides = browse(&docs, "", "전체");
-        assert!(!guides.is_empty());
-        assert!(guides.iter().all(|i| !docs[*i].id.starts_with("shelter:")));
-        let facilities = browse(&docs, "", "대피시설");
-        assert_eq!(facilities.len(), 23307);
-        assert!(facilities
-            .iter()
-            .all(|i| docs[*i].id.starts_with("shelter:")));
-        assert!(browse(&docs, "자하문호텔", "전체").is_empty());
-        let rows = browse(&docs, "자하문호텔", "대피시설");
-        assert_eq!(rows.len(), 1);
-        let d = &docs[rows[0]];
-        for text in [
-            "도로명주소: 서울특별시 종로구 진흥로 425",
-            "지번주소: 서울특별시 종로구 구기동 119",
-            "데이터 갱신시점: 2026-10-30 22:56:51",
-            "최종수정시점: 2026-10-29 18:59:58",
-        ] {
-            assert!(d.display_body.contains(text));
-        }
-        for (w, h) in [(90, 24), (120, 30), (160, 50)] {
-            let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
-            let mut app = App {
-                cat: CATS.len() - 1,
-                opened: Some(rows[0]),
-                ..Default::default()
-            };
-            let mut shown = String::new();
-            for offset in 0..30 {
-                app.offset = offset;
-                t.draw(|f| draw(f, &mut app, &docs, &rows, &Ai::default(), false))
-                    .unwrap();
-                for y in 0..h {
-                    let mut x = 0;
-                    while x < w {
-                        let symbol = t.backend().buffer()[(x, y)].symbol();
-                        shown.push_str(symbol);
-                        x += symbol
-                            .chars()
-                            .map(|c| c.width().unwrap_or(0) as u16)
-                            .sum::<u16>()
-                            .max(1);
-                    }
-                    shown.push('\n');
-                }
-            }
-            let compact = shown.replace(' ', "");
-            assert!(compact.contains("데이터갱신시점:"));
-            assert!(
-                compact.contains("최종수정시점:"),
-                "{w}x{h}: modified timestamp not visible"
-            );
-            assert!(shown.contains("Facilities"));
-            assert!(shown.contains("Source file"));
-        }
-        // Check every rendered field against the registered, hash-validated source catalogs.
-        for manifest in [
-            "shelters.json",
-            "water-facilities.json",
-            "medical-facilities.json",
-        ] {
-            let m: serde_json::Value =
-                serde_json::from_slice(&fs::read(root.join(manifest)).unwrap()).unwrap();
-            let records: Vec<serde_json::Value> = serde_json::from_slice(
-                &fs::read(
-                    root.join(m["directory"].as_str().unwrap())
-                        .join("facilities.json"),
-                )
-                .unwrap(),
-            )
-            .unwrap();
-            let prefix = match manifest {
-                "water-facilities.json" => "shelter:water:",
-                "medical-facilities.json" => "shelter:hospital:",
-                _ => "shelter:",
-            };
-            let index: std::collections::HashMap<_, _> =
-                docs.iter().map(|d| (d.id.as_str(), d)).collect();
-            for r in records {
-                let d = index[format!("{prefix}{}", r["id"].as_str().unwrap()).as_str()];
-                for (key, label) in [
-                    ("road_address", "도로명주소"),
-                    ("updated", "데이터 갱신시점"),
-                    ("modified", "최종수정시점"),
-                ] {
-                    let value = r[key]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("원자료 미기재");
-                    assert!(d.display_body.contains(&format!("{label}: {value}")));
-                }
-                assert!(d.original_path.is_file());
-                assert!(d.source.starts_with("https://"));
-            }
-        }
-    }
-
-    #[test]
     fn every_category_is_visible_and_clickable() {
         use ratatui::{backend::TestBackend, Terminal};
         for (w, h) in [(90, 24), (120, 30), (160, 50)] {
@@ -2772,6 +2568,15 @@ mod tests {
 
     fn corpus() -> (Vec<Doc>, PathBuf) {
         load(&crate::project_root().join("dev/fixtures/emergency-ko")).unwrap()
+    }
+
+    #[test]
+    fn no_document_is_a_facility_and_place_queries_are_plain_text() {
+        let (docs, _) = load(&crate::project_root().join("dev/content-library")).unwrap();
+        assert!(docs.iter().all(|d| !d.id.starts_with("shelter:")));
+        assert!(!CATS.contains(&"대피시설"));
+        // The Korea edition sorted shelters by distance from `@place`; here it is only text.
+        assert!(search(&docs, "@강남역", "전체").is_empty());
     }
 
     #[test]

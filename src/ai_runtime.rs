@@ -2694,43 +2694,6 @@ mod offline_boundary_test {
         assert!(c.status.text.contains("AI ON"));
     }
     #[test]
-    fn named_facility_preserves_real_fields_without_inference() {
-        let root = crate::project_root().join("dev/content-library");
-        let docs = crate::water_facilities::load(&root).unwrap();
-        let corpus: Vec<_> = docs
-            .iter()
-            .map(|d| json!({"id":d.id,"title":d.title,"body":d.body}))
-            .collect();
-        let reply = named_facility_reply(
-            &corpus,
-            "자하문호텔 비상급수시설 주소와 데이터 갱신시점, 최종수정시점, 지금 운영 여부를 알려줘",
-        )
-        .unwrap();
-        assert!(reply.text.contains("서울특별시 종로구 진흥로 425"));
-        assert!(reply.text.contains("2026-10-30 22:56:51"));
-        assert!(reply.text.contains("2026-10-29 18:59:58"));
-        assert!(reply
-            .text
-            .contains("현재 운영·급수·병상·통행은 확인할 수 없습니다"));
-        assert!(reply
-            .sources
-            .iter()
-            .any(|s| s == "shelter:water:3000000-E202400001"));
-        assert!(!reply.text.starts_with("AI 생성 답변"));
-        assert!(named_facility_reply(&corpus, "자하문호텔에서 아이가 다쳤어요").is_none());
-        assert!(named_facility_reply(&corpus, "존재하지않는호텔 주소").is_none());
-        let duplicate = vec![corpus[0].clone(), corpus[0].clone()];
-        let name = corpus[0]["body"]
-            .as_str()
-            .unwrap()
-            .lines()
-            .find_map(|l| l.strip_prefix("시설명: "))
-            .unwrap();
-        let reply = named_facility_reply(&duplicate, &format!("{name} 주소")).unwrap();
-        assert!(reply.text.contains("이름 일치 2건"));
-        assert_eq!(reply.sources.len(), 2);
-    }
-    #[test]
     fn live_status_stops_before_any_model_request() {
         let cancel = AtomicBool::new(false);
         let path = std::env::temp_dir();
