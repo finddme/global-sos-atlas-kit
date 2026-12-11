@@ -42,6 +42,7 @@ mod evidence_bundles;
 mod grounding;
 mod layout;
 mod library;
+mod map_files;
 mod maps;
 mod search_processing;
 mod status;
@@ -231,6 +232,10 @@ fn put(f: &mut Frame, y: u16, x: u16, s: &str, width: u16, st: Style) {
 }
 #[derive(Default)]
 struct App {
+    /// Map files found in the download folders, waiting for Enter or Esc.
+    map_install: Option<Vec<map_files::Found>>,
+    /// Set by Enter; the install runs after the "installing" notice is drawn.
+    map_installing: bool,
     ai_source_count: usize,
     ai_draft: String,
     ai_editing: bool,
@@ -426,6 +431,56 @@ fn tabs(view: u8) -> Vec<(u16, String)> {
             a
         })
         .collect()
+}
+/// `f` in the Maps category: look for downloaded map files and ask before installing.
+fn map_files_prepare(a: &mut App, data: &Path, dirs: &[PathBuf]) {
+    a.map_install = None;
+    let catalog = match map_files::Catalog::load(data) {
+        Ok(c) => c,
+        Err(e) => {
+            a.notice = e;
+            return;
+        }
+    };
+    let found = map_files::find(dirs, &catalog);
+    if found.is_empty() {
+        a.notice = map_files::NONE_FOUND.into();
+        return;
+    }
+    a.notice = format!(
+        "Found {} map file(s), {}. Press Enter to install, Esc to cancel.",
+        found.len(),
+        map_files::size_text(map_files::total_size(&found, &catalog))
+    );
+    a.map_install = Some(found);
+}
+/// The Status view's "Map files" value.
+fn map_files_status(data: &Path, maps_dir: &Path) -> String {
+    match map_files::Catalog::load(data) {
+        Ok(c) => format!(
+            "World base map + {} of {} region files (edition {})",
+            map_files::installed(maps_dir, &c).len(),
+            c.len(),
+            c.version
+        ),
+        Err(_) => "World base map only".into(),
+    }
+}
+/// Enter after `map_files_prepare`: check and install what was found.
+fn map_files_install(a: &mut App, data: &Path, maps_dir: &Path, free: Option<u64>) {
+    a.map_installing = false;
+    let Some(found) = a.map_install.take() else {
+        return;
+    };
+    a.notice = match map_files::Catalog::load(data)
+        .and_then(|catalog| map_files::install(&found, &catalog, maps_dir, free))
+    {
+        Ok(names) => format!(
+            "Installed {} map file(s). Open [4 Maps] to see them.",
+            names.len()
+        ),
+        Err(e) => e,
+    };
 }
 /// The key hint line. Every entry with a key can also be clicked; the click is
 /// handled as that key press, so keyboard and mouse share one code path.
@@ -750,9 +805,7 @@ fn status_sections(
         kv(
             None,
             "Map files",
-            m.version
-                .map(|v| format!("Edition {v}"))
-                .unwrap_or_else(|| "None".into()),
+            map_files_status(&layout::data_root(content), &maps::data_path(content)),
         ),
         if m.cpu {
             kv(
@@ -1134,7 +1187,9 @@ fn draw(f: &mut Frame, a: &mut App, docs: &[Doc], rows: &[usize], ai: &Ai, bench
             f,
             6,
             edge + 2,
-            if docs.is_empty() {
+            if CATS[a.cat] == "Maps" {
+                "[4] Open the map · [f] Install map files you downloaded"
+            } else if docs.is_empty() {
                 "No documents yet."
             } else {
                 "No matches. Clear search or change category."
@@ -1881,6 +1936,16 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
             })?;
             dirty = false
         }
+        if a.map_installing {
+            // The "installing" notice is on screen; checking large files takes a while.
+            let data = layout::data_root(pdf);
+            let maps_dir = maps::data_path(pdf);
+            let _ = fs::create_dir_all(&maps_dir);
+            let free = ai_pack::free_space(&maps_dir);
+            map_files_install(&mut a, &data, &maps_dir, free);
+            dirty = true;
+            continue;
+        }
         if !event::poll(Duration::from_millis(100))? {
             continue;
         }
@@ -1969,6 +2034,18 @@ fn run(docs: &[Doc], pdf: &Path, state: Option<&Path>) -> io::Result<()> {
                 } else {
                     match k.code {
                         KeyCode::Char('q') => break,
+                        KeyCode::Enter if a.map_install.is_some() => {
+                            a.notice = "Checking and installing the map files…".into();
+                            a.map_installing = true
+                        }
+                        KeyCode::Esc if a.map_install.is_some() => {
+                            a.map_install = None;
+                            a.notice = "The map files were not installed.".into()
+                        }
+                        KeyCode::Char('f') if a.view == 0 && CATS[a.cat] == "Maps" => {
+                            let data = layout::data_root(pdf);
+                            map_files_prepare(&mut a, &data, &ai_pack::search_dirs(&data))
+                        }
                         KeyCode::Char('p') if state.is_none() => {
                             engine.toggle();
                             a.view = 1;
@@ -2634,6 +2711,108 @@ mod tests {
             wrap("  - item one two\n\nnext", 10),
             ["  - item", "one two", "", "next"]
         );
+    }
+
+    fn kit_with_catalog(name: &str, files: &[(&str, &[u8])]) -> (PathBuf, PathBuf, PathBuf) {
+        use sha2::Digest;
+        let base = env::temp_dir().join(format!("gsak-mapui-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (data, down) = (base.join("GlobalSOSAtlasKit/data"), base.join("Downloads"));
+        fs::create_dir_all(data.join("content-library/maps")).unwrap();
+        fs::create_dir_all(&down).unwrap();
+        let mut text = String::from("# version 261110\n");
+        for (file, body) in files {
+            text.push_str(&format!(
+                "{file}\t{}\t{:x}\n",
+                body.len(),
+                Sha256::digest(body)
+            ));
+        }
+        fs::write(data.join(map_files::CATALOG_FILE), text).unwrap();
+        (base, data, down)
+    }
+
+    #[test]
+    fn map_files_are_found_confirmed_and_installed() {
+        let (base, data, down) = kit_with_catalog("flow", &[("Andorra.mwm", b"andorra")]);
+        let maps_dir = data.join("content-library/maps");
+        let mut a = App::default();
+        assert_eq!(
+            map_files_status(&data, &maps_dir),
+            "World base map + 0 of 1 region files (edition 261110)"
+        );
+        assert_eq!(
+            map_files_status(&base.join("nowhere"), &maps_dir),
+            "World base map only"
+        );
+        // Nothing downloaded yet.
+        map_files_prepare(&mut a, &data, &[down.clone()]);
+        assert_eq!(a.notice, map_files::NONE_FOUND);
+        assert!(a.map_install.is_none());
+        fs::write(down.join("Andorra.mwm"), b"andorra").unwrap();
+        map_files_prepare(&mut a, &data, &[down.clone()]);
+        assert_eq!(
+            a.notice,
+            "Found 1 map file(s), 0.1 MB. Press Enter to install, Esc to cancel."
+        );
+        assert_eq!(a.map_install.as_ref().unwrap().len(), 1);
+        assert!(!maps_dir.join("261110/Andorra.mwm").exists());
+        map_files_install(&mut a, &data, &maps_dir, Some(1 << 20));
+        assert_eq!(
+            a.notice,
+            "Installed 1 map file(s). Open [4 Maps] to see them."
+        );
+        assert!(a.map_install.is_none());
+        assert_eq!(
+            fs::read(maps_dir.join("261110/Andorra.mwm")).unwrap(),
+            b"andorra"
+        );
+        assert_eq!(
+            map_files_status(&data, &maps_dir),
+            "World base map + 1 of 1 region files (edition 261110)"
+        );
+        // A damaged download is reported and nothing stays pending.
+        fs::write(down.join("Andorra.mwm"), b"ando").unwrap();
+        map_files_prepare(&mut a, &data, &[down.clone()]);
+        map_files_install(&mut a, &data, &maps_dir, None);
+        assert_eq!(
+            a.notice,
+            "Andorra.mwm is damaged or incomplete. Download it again."
+        );
+        assert!(a.map_install.is_none());
+        // Without the list the kit says so instead of guessing.
+        fs::remove_file(data.join(map_files::CATALOG_FILE)).unwrap();
+        map_files_prepare(&mut a, &data, &[down]);
+        assert!(a.notice.contains("map file list"), "{}", a.notice);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_maps_category_offers_map_file_install_at_every_size() {
+        let docs = load_fixture_docs();
+        let maps = CATS.iter().position(|c| *c == "Maps").unwrap();
+        for (w, h) in [(90, 24), (120, 30), (160, 50)] {
+            let mut app = App {
+                cat: maps,
+                ..Default::default()
+            };
+            let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+            t.draw(|f| draw(f, &mut app, &docs, &[], &Ai::default(), false))
+                .unwrap();
+            let text: String = t
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(
+                text.contains("[f] Install map files you downloaded"),
+                "{w}x{h}"
+            );
+            assert!(text.contains("[4] Open the map"), "{w}x{h}");
+            assert!(!text.contains("No documents yet."), "{w}x{h}");
+        }
     }
 
     #[test]

@@ -64,7 +64,32 @@ fn verified_maps(root: &Path) -> Result<(PathBuf, PathBuf), Error> {
             return Err("Map file integrity check failed".into());
         }
     }
+    // Country files installed by the viewer or by the kit live in
+    // <map folder>/<edition>/. Anything there that is not a file of this
+    // kit's edition (by name and size) would be read by the viewer, so the map
+    // does not open until it is gone. Hashes are checked when the kit installs
+    // a file; hashing tens of gigabytes on every launch would take minutes.
+    if let Some(data) = root.parent() {
+        if data.join(crate::map_files::CATALOG_FILE).is_file() {
+            let catalog = crate::map_files::Catalog::load(data)?;
+            let strangers = crate::map_files::strangers(&data_path(&root), &catalog);
+            if !strangers.is_empty() {
+                return Err(format!(
+                    "The map folder holds files that are not for this kit (edition {}): {}. Remove them from {}.",
+                    catalog.version,
+                    strangers.join(", "),
+                    crate::map_files::edition_dir(&data_path(&root), &catalog).display()
+                )
+                .into());
+            }
+        }
+    }
     Ok((root, dir))
+}
+
+/// Where the viewer keeps downloaded map files (its `--data_path`).
+pub(super) fn data_path(root: &Path) -> PathBuf {
+    root.join("maps")
 }
 
 fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
@@ -182,7 +207,7 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
     .arg(&runtime)
     .arg(viewer)
     .arg("--resources_path=/app/share/organicmaps/data")
-    .arg(format!("--data_path={}", dir.join("maps").display()))
+    .arg(format!("--data_path={}", dir.display()))
     .arg("--lang=en")
     .stdin(Stdio::null())
     .stdout(output.try_clone()?)
@@ -240,7 +265,7 @@ fn windows_command(root: &Path, dir: &Path) -> Result<(Command, PathBuf), Error>
         "--resources_path={}",
         plain(viewer_dir.join("data"))
     ))
-    .arg(format!("--data_path={}", plain(dir.join("maps"))))
+    .arg(format!("--data_path={}", plain(dir.to_path_buf())))
     .arg("--lang=en")
     .env(
         "SOS_ATLAS_REQUEST",
@@ -284,7 +309,6 @@ fn spawn_viewer(root: &Path, software: bool) -> Result<(std::process::Child, Pat
 pub(super) struct MapStatus {
     pub installed: bool,
     pub supported: bool,
-    pub version: Option<String>,
     pub cpu: bool,
 }
 pub(super) fn status(root: &Path) -> MapStatus {
@@ -293,14 +317,6 @@ pub(super) fn status(root: &Path) -> MapStatus {
         Some(data) => data.join("runtime/maps").is_dir(),
         None => false,
     };
-    let version = fs::read(root.join("maps.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|m| match &m["version"] {
-            Value::String(v) => Some(v.clone()),
-            Value::Number(v) => Some(v.to_string()),
-            _ => None,
-        });
     let cpu = cfg!(windows)
         && state_dir(root)
             .map(|d| d.join(SOFTWARE_GL_MARKER).is_file())
@@ -308,7 +324,6 @@ pub(super) fn status(root: &Path) -> MapStatus {
     MapStatus {
         installed,
         supported: cfg!(any(windows, target_os = "linux")),
-        version,
         cpu,
     }
 }
@@ -497,6 +512,30 @@ mod tests {
                 assert!(p.canonicalize().unwrap().starts_with(&base), "{name}");
             }
         }
+    }
+    #[test]
+    fn a_map_file_of_another_edition_stops_the_map_from_opening() {
+        use sha2::{Digest, Sha256};
+        let root = temp_library(
+            "strangers",
+            Some(r#"{"approved":true,"directory":"maps","files":[]}"#),
+        );
+        fs::write(
+            root.parent().unwrap().join(crate::map_files::CATALOG_FILE),
+            format!(
+                "# version 261110\nAndorra.mwm\t7\t{:x}\n",
+                Sha256::digest(b"andorra")
+            ),
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("maps/261110")).unwrap();
+        fs::write(root.join("maps/261110/Andorra.mwm"), b"andorra").unwrap();
+        assert!(verified_maps(&root).is_ok());
+        fs::write(root.join("maps/261110/Atlantis.mwm"), b"x").unwrap();
+        let err = verified_maps(&root).unwrap_err().to_string();
+        assert!(err.contains("Atlantis.mwm"), "{err}");
+        assert_eq!(data_path(&root), root.join("maps"));
+        fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
     #[test]
     fn maps_tab_hit_target() {
