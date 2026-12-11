@@ -1,0 +1,98 @@
+# Copies one map edition from the Organic Maps community mirror into this
+# repository's releases (maps-<edition>-a and maps-<edition>-b), from where the
+# kit's map window downloads country files. Started by hand only.
+#
+# The mirror is run by volunteers: two jobs at a time, one file each, at most
+# 10 MB/s per job (about 20 MB/s in total; 81 GB takes a little over an hour
+# of transfer time). Files already uploaded are skipped, so the workflow can be
+# run again after a failure.
+name: Map files (mirror to releases)
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: Map edition (must have integrations/maps/countries-<edition>.json)
+        required: true
+        default: "261110"
+
+permissions:
+  contents: write
+
+jobs:
+  releases:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check the mirror has every file, create the two releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDITION: ${{ inputs.edition }}
+        run: |
+          set -eu
+          case "$EDITION" in *[!0-9]*|"") echo "edition must be digits" >&2; exit 1;; esac
+          curl -fsS -m 120 -o listing.html "https://omaps.webfreak.org/maps/$EDITION/"
+          python3 -I integrations/maps/names.py plan "integrations/maps/countries-$EDITION.json" listing.html > plan.tsv
+          echo "files to upload: $(wc -l < plan.tsv)"
+          for shard in a b; do
+            tag="maps-$EDITION-$shard"
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              label="files A-M"; [ "$shard" = a ] || label="files N-Z and the rest"
+              sed -e "s/EDITION/$EDITION/g" -e "s/PART_LABEL/$label/" integrations/maps/RELEASE-NOTES.md > notes.md
+              gh release create "$tag" --prerelease --latest=false --target "$GITHUB_SHA" \
+                --title "Map files $EDITION ($label)" --notes-file notes.md
+            fi
+          done
+
+  transfer:
+    needs: releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [a, b]
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RATE: 10M
+        run: integrations/maps/transfer.sh "${{ inputs.edition }}" "${{ matrix.shard }}" "${{ matrix.part }}" 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sha256-${{ matrix.shard }}-${{ matrix.part }}
+          path: sha256-${{ matrix.shard }}-${{ matrix.part }}.tsv
+
+  # The list the kit checks files against, built from what is in the releases
+  # (GitHub's own SHA-256 of each file) and compared with what the transfer
+  # jobs of this run computed from the mirror's bytes.
+  list:
+    needs: transfer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sha256-*
+          merge-multiple: true
+          path: from-mirror
+      - name: Build and cross-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDITION: ${{ inputs.edition }}
+        run: |
+          set -eu
+          integrations/maps/catalog.sh "$EDITION" "$GITHUB_REPOSITORY" > "sha256-$EDITION.tsv"
+          wc -l "sha256-$EDITION.tsv"
+          cat from-mirror/sha256-*.tsv | sort > mirror.tsv
+          # Every line computed from the mirror in this run must be in the list.
+          if comm -23 mirror.tsv <(sort "sha256-$EDITION.tsv") | grep .; then
+            echo "a file in the release differs from what was downloaded" >&2; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sha256-${{ inputs.edition }}
+          path: sha256-${{ inputs.edition }}.tsv
