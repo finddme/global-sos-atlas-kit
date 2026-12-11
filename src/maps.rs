@@ -125,28 +125,6 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
     }
     let state = runtime.join("state");
     fs::create_dir_all(&state)?;
-    if [
-        "ime/usr/bin/fcitx5",
-        "ime/usr/bin/dbus-run-session",
-        "ime/usr/bin/dbus-daemon",
-        "ime/usr/bin/dbus-send",
-        "ime/usr/lib/x86_64-linux-gnu/fcitx5/libhangul.so",
-        "ime/usr/share/libhangul/hanja/hanja.txt",
-    ]
-    .iter()
-    .any(|path| !runtime.join(path).is_file())
-    {
-        return Err("Bundled Korean input runtime is missing".into());
-    }
-    let input_launcher = state.join("with-korean-input.sh");
-    fs::write(
-        state.join("input-session.conf"),
-        include_str!("../integrations/organicmaps/input-session.conf"),
-    )?;
-    fs::write(
-        &input_launcher,
-        include_str!("../integrations/organicmaps/with-korean-input.sh"),
-    )?;
     fs::write(
         state.join("fonts.conf"),
         r#"<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><include>/etc/fonts/fonts.conf</include><dir>/app/share/organicmaps/data/fonts</dir></fontconfig>"#,
@@ -185,26 +163,6 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
         state.join("config").display()
     ))
     .arg(format!("XDG_CACHE_HOME={}", state.join("cache").display()))
-    .arg(format!(
-        "SOS_ATLAS_REQUEST={}",
-        state.join("destination.json").display()
-    ))
-    .arg(format!(
-        "LD_LIBRARY_PATH={}",
-        runtime.join("ime/usr/lib/x86_64-linux-gnu").display()
-    ))
-    .arg(runtime.join("ime/usr/bin/dbus-run-session"))
-    .arg(format!(
-        "--config-file={}",
-        state.join("input-session.conf").display()
-    ))
-    .arg(format!(
-        "--dbus-daemon={}",
-        runtime.join("ime/usr/bin/dbus-daemon").display()
-    ))
-    .args(["--", "sh"])
-    .arg(input_launcher)
-    .arg(&runtime)
     .arg(viewer)
     .arg("--resources_path=/app/share/organicmaps/data")
     .arg(format!("--data_path={}", dir.display()))
@@ -267,10 +225,6 @@ fn windows_command(root: &Path, dir: &Path) -> Result<(Command, PathBuf), Error>
     ))
     .arg(format!("--data_path={}", plain(dir.to_path_buf())))
     .arg("--lang=en")
-    .env(
-        "SOS_ATLAS_REQUEST",
-        crate::layout::plain(state.join("destination.json")),
-    )
     // Settings stay in the portable folder (patch: libs/platform/platform_win.cpp).
     .env(
         "SOS_ATLAS_SETTINGS_DIR",
@@ -413,10 +367,11 @@ mod tests {
         assert!(args.iter().any(|x| x.starts_with("FONTCONFIG_FILE=")));
         assert!(args.iter().any(|x| x.ends_with("overlay/bin/OMaps")));
         assert!(args.contains(&"--resources_path=/app/share/organicmaps/data".to_owned()));
-        assert!(args
-            .iter()
-            .any(|x| x.ends_with("ime/usr/bin/dbus-run-session")));
-        assert!(args.iter().any(|x| x.ends_with("with-korean-input.sh")));
+        // No Korean input method wrapper and no facility hand-off file in this edition.
+        assert!(!args.iter().any(|x| x.contains("/ime/")
+            || x.contains("korean-input")
+            || x.contains("input-session")
+            || x.contains("SOS_ATLAS_REQUEST")));
     }
     #[test]
     #[cfg(target_os = "linux")]

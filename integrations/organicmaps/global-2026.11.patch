@@ -1,5 +1,5 @@
 diff --git a/libs/drape_frontend/selection_shape_generator.cpp b/libs/drape_frontend/selection_shape_generator.cpp
-index 800acada81..f33ef8d245 100644
+index 800acada81..08e78f7ade 100644
 --- a/libs/drape_frontend/selection_shape_generator.cpp
 +++ b/libs/drape_frontend/selection_shape_generator.cpp
 @@ -112,7 +112,9 @@ void GenerateJoinsTriangles(glsl::vec3 const & pivot, std::vector<glsl::vec2> co
@@ -7,7 +7,7 @@ index 800acada81..f33ef8d245 100644
  dp::Color SelectionShapeGenerator::GetSelectionColor()
  {
 -  return df::GetColorConstant("Selection");
-+  // Korea SOS Atlas Kit modification, 2026-11-26: soft yellow instead of the style's blue, so the
++  // Global SOS Atlas Kit modification, 2026-11-26: soft yellow instead of the style's blue, so the
 +  // chosen place stands out from the blue search-result pins and water points and the red shelters.
 +  return dp::Color(0xFF, 0xB3, 0x00, 0xB0);
  }
@@ -18,7 +18,7 @@ index 800acada81..f33ef8d245 100644
  {
    size_t constexpr kTriangleCount = 40;
 -  size_t constexpr kVertexCount = 3 * kTriangleCount;
-+  // Korea SOS Atlas Kit: a violet ring (radius 1..kRingOuter) around the fill.
++  // Global SOS Atlas Kit: a violet ring (radius 1..kRingOuter) around the fill.
 +  size_t constexpr kVertexCount = 3 * kTriangleCount * 3;
 +  float constexpr kRingOuter = 1.25f;
    auto const etalonSector = static_cast<float>(2.0 * math::pi / kTriangleCount);
@@ -77,7 +77,7 @@ index 800acada81..f33ef8d245 100644
  
      batcher.InsertTriangleList(context, state, make_ref(&provider), nullptr);
 diff --git a/libs/map/framework.cpp b/libs/map/framework.cpp
-index 5b7e39784d..c423b5d1be 100644
+index 5b7e39784d..a33778a84d 100644
 --- a/libs/map/framework.cpp
 +++ b/libs/map/framework.cpp
 @@ -1810,6 +1810,7 @@ void Framework::FillSearchResultsMarks(SearchResultsIterT beg, SearchResultsIter
@@ -92,7 +92,7 @@ index 5b7e39784d..c423b5d1be 100644
    }
  
    auto const & featureId = m_currentPlacePageInfo->GetID();
-+  m_searchMarks.SetSelected(featureId);  // Korea SOS Atlas Kit: hide the selected place's search pin
++  m_searchMarks.SetSelected(featureId);  // Global SOS Atlas Kit: hide the selected place's search pin
  
    auto const selObj = m_currentPlacePageInfo->GetSelectedObject();
    CHECK_NOT_EQUAL(selObj, df::SelectionShape::OBJECT_EMPTY, ("Empty selections are impossible."));
@@ -100,7 +100,7 @@ index 5b7e39784d..c423b5d1be 100644
      HideRouteTransitIfNeeded();
  
      DeactivateHotelSearchMark();
-+    m_searchMarks.SetSelected({});  // Korea SOS Atlas Kit: show its search pin again
++    m_searchMarks.SetSelected({});  // Global SOS Atlas Kit: show its search pin again
  
      auto & bm = GetBookmarkManager();
      bm.OnTrackDeselected();
@@ -154,14 +154,14 @@ index 51d4b64479..8c18950113 100644
  {
    return m_visitedSearchMarks.find(id) != m_visitedSearchMarks.cend();
 diff --git a/libs/map/search_mark.hpp b/libs/map/search_mark.hpp
-index c322095397..d61f2042d0 100644
+index c322095397..d67915978b 100644
 --- a/libs/map/search_mark.hpp
 +++ b/libs/map/search_mark.hpp
 @@ -45,6 +45,11 @@ public:
    void SetNotFoundType();
  
    void SetVisited(bool isVisited);
-+  // Korea SOS Atlas Kit modification, 2026-11-26: the mark of the selected place is hidden while
++  // Global SOS Atlas Kit modification, 2026-11-26: the mark of the selected place is hidden while
 +  // it is selected; the selection circle marks that place (the pin is drawn 6 px lower and at the
 +  // search centre, so both together looked misaligned).
 +  void SetSelected(bool isSelected);
@@ -196,11 +196,11 @@ index c322095397..d61f2042d0 100644
  };
 diff --git a/libs/platform/atlas_offline.hpp b/libs/platform/atlas_offline.hpp
 new file mode 100644
-index 0000000000..b58925669d
+index 0000000000..ca7640a979
 --- /dev/null
 +++ b/libs/platform/atlas_offline.hpp
 @@ -0,0 +1,20 @@
-+// Korea SOS Atlas Kit modification, 2026-11-25. Apache-2.0; upstream notices retained.
++// Global SOS Atlas Kit modification, 2026-11-25. Apache-2.0; upstream notices retained.
 +#pragma once
 +#include <cstdlib>
 +#include <cstring>
@@ -221,7 +221,7 @@ index 0000000000..b58925669d
 +}
 +}  // namespace platform
 diff --git a/libs/platform/http_client_qt.cpp b/libs/platform/http_client_qt.cpp
-index 627ae2595f..684d486fb7 100644
+index 627ae2595f..9946d4b704 100644
 --- a/libs/platform/http_client_qt.cpp
 +++ b/libs/platform/http_client_qt.cpp
 @@ -1,5 +1,7 @@
@@ -236,7 +236,7 @@ index 627ae2595f..684d486fb7 100644
    RequestHandle handle;
    handle.m_impl = std::make_shared<RequestHandle::Impl>();
  
-+  // Korea SOS Atlas Kit offline mode: fail like an unreachable network, before any socket.
++  // Global SOS Atlas Kit offline mode: fail like an unreachable network, before any socket.
 +  if (AtlasOffline())
 +  {
 +    LOG(LINFO, ("Offline mode: network request refused:", m_urlRequested));
@@ -253,7 +253,7 @@ index 627ae2595f..684d486fb7 100644
  
    // TODO(klahr): Keep only setTransferTimeout() when Qt 5 is dropped.
 diff --git a/libs/platform/platform_win.cpp b/libs/platform/platform_win.cpp
-index 1ce5c486d9..7f6728f9de 100644
+index 1ce5c486d9..8ed3402117 100644
 --- a/libs/platform/platform_win.cpp
 +++ b/libs/platform/platform_win.cpp
 @@ -12,6 +12,7 @@
@@ -268,7 +268,7 @@ index 1ce5c486d9..7f6728f9de 100644
  {
  bool GetUserWritableDir(std::string & outDir)
  {
-+  // Korea SOS Atlas Kit modification (2026-11-24): a portable kit keeps the
++  // Global SOS Atlas Kit modification (2026-11-24): a portable kit keeps the
 +  // viewer's settings next to it instead of in the user profile.
 +  if (char const * dir = std::getenv("SOS_ATLAS_SETTINGS_DIR"); dir != nullptr && *dir != '\0')
 +  {
@@ -282,29 +282,27 @@ index 1ce5c486d9..7f6728f9de 100644
    if (FAILED(::SHGetFolderPathA(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, pathBuf)))
      return false;
 diff --git a/qt/CMakeLists.txt b/qt/CMakeLists.txt
-index ae3cedbfc0..103a647baa 100644
+index ae3cedbfc0..b378dfda3c 100644
 --- a/qt/CMakeLists.txt
 +++ b/qt/CMakeLists.txt
-@@ -1,8 +1,13 @@
-+# Modified by Korea SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained.
+@@ -1,8 +1,11 @@
++# Modified by Global SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained.
  project(desktop)
  
  QT6_ADD_RESOURCES(RES_SOURCES res/resources.qrc)
  
  set(SRC
 +  atlas_navigation.cpp
-+  atlas_nearby.cpp
-+  atlas_nearby.hpp
 +  atlas_ui.hpp
    about.cpp
    about.hpp
    bookmark_dialog.cpp
-@@ -197,6 +202,11 @@ if (PLATFORM_WIN)
+@@ -197,6 +200,11 @@ if (PLATFORM_WIN)
    if (NOT OMIM_WINDOWS_DISTRIBUTION STREQUAL "development")
      set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE ON)
    endif()
 +
-+  # Korea SOS Atlas Kit: delay-load opengl32.dll so that CPU rendering can load
++  # Global SOS Atlas Kit: delay-load opengl32.dll so that CPU rendering can load
 +  # Mesa under that name first (qt/main.cpp, LoadAtlasSoftwareGL).
 +  target_link_options(${PROJECT_NAME} PRIVATE "/DELAYLOAD:opengl32.dll")
 +  target_link_libraries(${PROJECT_NAME} PRIVATE delayimp)
@@ -312,11 +310,11 @@ index ae3cedbfc0..103a647baa 100644
  
  if (PLATFORM_WIN AND NOT OMIM_WINDOWS_DISTRIBUTION STREQUAL "development")
 diff --git a/qt/about.cpp b/qt/about.cpp
-index 748fd0bbb4..476786e769 100644
+index 748fd0bbb4..a89a9eb422 100644
 --- a/qt/about.cpp
 +++ b/qt/about.cpp
 @@ -1,3 +1,4 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: explicit upstream and modification notices.
++// Modified by Global SOS Atlas Kit, 2026-11-14: explicit upstream and modification notices.
  #include "qt/about.hpp"
  #include "qt/html_processor.hpp"
  #include "qt/qt_common/translations.hpp"
@@ -327,231 +325,17 @@ index 748fd0bbb4..476786e769 100644
 +  auto * projectCredit = new QLabel("<a href=\"https://organicmaps.app\">Organic Maps Project</a>");
 +  projectCredit->setOpenExternalLinks(true);
 +  versionBox->addWidget(projectCredit);
-+  versionBox->addWidget(new QLabel(QObject::tr("Korea SOS Atlas Kit modified edition · UI changes 2026-11-14")));
++  versionBox->addWidget(new QLabel(QObject::tr("Modified edition (Global SOS Atlas Kit patch) · UI changes 2026-11-14")));
    // TODO: insert maps data version.
    // versionBox->addWidget(new QLabel(QString("Data: ") + DESIGNER_DATA_VERSION));
  
-diff --git a/qt/atlas_ko.json b/qt/atlas_ko.json
-new file mode 100644
-index 0000000000..3116adf73e
---- /dev/null
-+++ b/qt/atlas_ko.json
-@@ -0,0 +1,208 @@
-+{
-+  "Route and location": "경로 · 현재 위치",
-+  "GPS: no position received": "GPS 위치 미수신 · 수동 출발지 선택 가능",
-+  "Select a place, then choose Start or Destination.": "장소를 검색하거나 지도에서 선택한 뒤 출발·도착을 누르세요.",
-+  "Walking": "도보",
-+  "Driving": "차량",
-+  "Start from current position": "현재 위치에서 출발",
-+  "No fresh GPS position. Select a start on the map.": "현재 GPS 위치를 확인할 수 없습니다. 지도에서 출발지를 선택하세요.",
-+  "Current position": "현재 위치",
-+  "Find route": "경로 찾기",
-+  "Choose both start and destination.": "출발지와 목적지를 모두 선택하세요.",
-+  "Follow current position": "현재 위치 따라가기",
-+  "Find a route first.": "먼저 경로를 계산하세요.",
-+  "Use Start from current position before following.": "‘현재 위치에서 출발’을 선택한 뒤 따라가기를 누르세요.",
-+  "Clear route": "경로 지우기",
-+  "Saved places": "저장한 장소",
-+  "Steps: distance from start": "이동 단계 · 출발점부터 누적 거리",
-+  "Offline map: closures and hazards are not live.": "오프라인 지도 · 통제·재난 위험은 실시간 반영되지 않습니다.",
-+  "Not selected": "미선택",
-+  "Start: %1\nDestination: %2": "출발: %1\n도착: %2",
-+  "GPS stale (%1 seconds). Last position: %2, %3": "GPS 수신 끊김 (%1초) · 마지막 위치: %2, %3",
-+  "GPS received (%1 seconds ago): %2, %3": "위치 수신 (%1초 전): %2, %3",
-+  "\nAccuracy: %1 m": "\n추정 정확도: %1 m",
-+  "Calculating route...": "경로 계산 중...",
-+  "Route unavailable. Check points and installed maps.": "경로를 만들 수 없습니다. 선택 위치와 보유 지도를 확인하세요.",
-+  "%1 · %2 km · about %3 min": "%1 · %2 km · 약 %3분",
-+  "\nRemaining: %1": "\n남은 거리: %1",
-+  " - Korea SOS Atlas Kit modified edition": " · Korea SOS Atlas Kit 사용성 개선판",
-+  "Place search": "장소 검색",
-+  "Selected place": "선택한 장소",
-+  "GPS unavailable. Choose a start manually.": "GPS 사용 불가 · 출발지를 직접 선택하세요.",
-+  "Start": "출발",
-+  "Destination": "도착",
-+  "Via": "경유",
-+  "Save place": "★ 저장",
-+  "Name": "장소 이름",
-+  "Note (optional)": "메모 (선택)",
-+  "Saved": "저장됨",
-+  "Place or address (e.g. Seoul Station)": "장소·주소 검색 (예: 서울역, 약국)",
-+  "Korean/English: Ctrl+Space (2-set keyboard)": "한/영: Ctrl+Space · 두벌식",
-+  "Everywhere": "보유 지도 전체",
-+  "Viewport": "현재 화면",
-+  "Offline Search": "장소 검색",
-+  "Bookmarks and tracks": "저장한 장소 · 경로",
-+  "Show on the map": "지도에서 보기",
-+  "Close": "닫기",
-+  "Delete": "삭제",
-+  "Help": "도움말",
-+  "About": "정보·라이선스",
-+  "Exit": "종료",
-+  "Preferences": "설정",
-+  "Follow route": "경로 따라가기",
-+  "Routing settings": "좌표·고급 설정",
-+  "Clear selection": "선택 해제",
-+  "Create Feature": "지도 편집",
-+  "My position": "현재 위치",
-+  "Edit Place": "장소 편집",
-+  "GoStraight": "직진",
-+  "TurnRight": "우회전",
-+  "TurnSharpRight": "크게 우회전",
-+  "TurnSlightRight": "오른쪽 방향",
-+  "TurnLeft": "좌회전",
-+  "TurnSharpLeft": "크게 좌회전",
-+  "TurnSlightLeft": "왼쪽 방향",
-+  "UTurnLeft": "왼쪽 유턴",
-+  "UTurnRight": "오른쪽 유턴",
-+  "EnterRoundAbout": "회전교차로 진입",
-+  "LeaveRoundAbout": "회전교차로 나가기",
-+  "StayOnRoundAbout": "회전교차로 진행",
-+  "ReachedYourDestination": "목적지 도착",
-+  "ExitHighwayToLeft": "왼쪽 출구",
-+  "ExitHighwayToRight": "오른쪽 출구",
-+  "None": "계속 이동",
-+  "Type a place, then select a result.": "장소 이름을 입력하고 검색 결과를 선택하세요.",
-+  "No results in installed maps. Try a nearby place or shorter name.": "보유 지도에 결과가 없습니다. 가까운 지명이나 짧은 이름으로 검색하세요.",
-+  "%1 results · Select one to set start/destination or save.": "검색 결과 %1개 · 선택하여 출발·도착·저장",
-+  "Cycling": "자전거",
-+  "Transit": "대중교통",
-+  "My Position": "현재 위치",
-+  "Looking for position...": "위치 수신 중...",
-+  "OK": "확인",
-+  "Cancel": "취소",
-+  "Ruler": "거리 재기",
-+  "Start point": "출발점",
-+  "Intermediate point": "경유점",
-+  "Finish point": "도착점",
-+  "Public transport": "대중교통",
-+  "Isolines": "등고선",
-+  "Outdoors": "야외 지도",
-+  "Hiking": "등산로",
-+  "Import KML, KMZ, GPX": "장소 가져오기",
-+  "Export KMZ": "KMZ 내보내기",
-+  "Export GPX": "GPX 내보내기",
-+  "Export GeoJSON": "GeoJSON 내보내기",
-+  "Place Page": "선택한 장소",
-+  "Korea SOS Atlas Kit modified edition · UI changes 2026-11-14": "Korea SOS Atlas Kit 사용성 개선판 · 화면 수정 2026-11-14",
-+  "StartAtEndOfStreet": "도로 끝에서 출발",
-+  " (exit %1)": " (%1번째 출구)",
-+  "_notice": "Korea SOS Atlas Kit Korean UI additions, 2026-11-14. Apache-2.0.",
-+  "Bookmark": "저장한 장소",
-+  "Yes": "예",
-+  "Note": "메모",
-+  "Categories": "분류",
-+  "Coordinates": "위도·경도",
-+  "Scale +": "확대",
-+  "Scale -": "축소",
-+  "Download Maps": "지도 내려받기",
-+  "Select an icon; right-click any other point on the map.": "지도 아이콘을 클릭하세요. 빈 곳은 마우스 오른쪽 버튼으로 선택합니다.",
-+  "app_exit": "종료",
-+  "bookmark_color": "표시 색상",
-+  "bookmark_files_filter": "KML·KMZ·GPX·JSON·GeoJSON 파일 (*.kml *.KML *.kmz *.KMZ *.gpx *.GPX *.json *.JSON *.geojson *.GEOJSON)",
-+  "bookmark_title_with_type": "%1 (저장한 장소)",
-+  "bookmarks_export_error": "저장한 장소를 내보내지 못했습니다: %1",
-+  "bookmarks_exported": "저장한 장소를 내보냈습니다.",
-+  "bookmarks_mouse_shortcuts_tooltip": "저장한 장소",
-+  "cannot_delete_last_bookmark_category": "마지막 목록은 삭제할 수 없습니다.",
-+  "cannot_save_selected_file": "선택한 파일을 저장하지 못했습니다.",
-+  "click_to_download": "클릭해서 다운로드",
-+  "copy_link": "링크 복사",
-+  "copy_text": "텍스트 복사",
-+  "delete_region_confirmation": "%1 지도를 삭제할까요?",
-+  "download_region_with_size": "%1 다운로드 (%2)",
-+  "downloader_country_column": "지역",
-+  "downloader_size_column": "크기",
-+  "downloader_status_column": "상태",
-+  "downloader_rank_column": "순위",
-+  "downloader_matched_by_column": "일치 기준",
-+  "downloader_unuploaded_edits_delete_map": "아직 올리지 않은 지도 편집이 있습니다. 그래도 이 지도를 삭제할까요?",
-+  "downloading_region_progress": "%1 다운로드 중 (%2)",
-+  "elevation": "고도",
-+  "fax": "팩스",
-+  "follow_route": "경로 따라가기",
-+  "geojson_filter": "GeoJSON 파일 (*.geojson);;JSON 파일 (*.json)",
-+  "gpx_filter": "GPX 파일 (*.gpx)",
-+  "kmz_filter": "KMZ 파일 (*.kmz)",
-+  "height": "높이",
-+  "heritage_website": "문화유산 웹사이트",
-+  "hotel_stars": "등급(별)",
-+  "installed_click_to_delete": "설치됨 (클릭하면 삭제)",
-+  "intermediate_point": "경유",
-+  "internet_access": "인터넷 접속",
-+  "internet_terminal": "인터넷 단말",
-+  "invalid_route_coordinates": "출발지 또는 도착지 좌표가 올바르지 않습니다.",
-+  "looking_for_position": "위치를 찾는 중…",
-+  "not_specified": "지정 안 됨",
-+  "out_of_date_click_to_update_or_delete": "오래된 지도 (클릭하면 업데이트 또는 삭제)",
-+  "placepage_bookmarked_title": "선택한 장소 (저장됨)",
-+  "placepage_coordinates": "위도·경도",
-+  "placepage_title": "선택한 장소",
-+  "placepage_transit_routes": "노선",
-+  "public_transport": "대중교통",
-+  "qt_license_notice": "Qt 6 (C) The Qt Company Ltd. 및 기여자. 라이선스 전문: %1, %2.",
-+  "region_queued_for_download": "%1 다운로드 대기 중",
-+  "religious_denomination": "종파",
-+  "remember_routing_settings": "다음에도 이 설정 사용",
-+  "retry_region_download": "%1 다시 다운로드",
-+  "route_along_track": "기록 경로를 따라 이동",
-+  "route_point_mouse_shortcut_tooltip": "출발·경유·도착을 고른 뒤 SHIFT + 마우스 왼쪽 클릭으로 지점을 지정합니다",
-+  "routing_coordinates_hint": "위도, 경도",
-+  "routing_mode": "이동 방식",
-+  "routing_settings": "좌표·고급 설정",
-+  "ruler": "거리 재기",
-+  "ruler_mouse_shortcuts_tooltip": "이 버튼을 누르고 ALT + 마우스 왼쪽 클릭으로 지점을 찍습니다",
-+  "search_everywhere": "전체 지역",
-+  "search_viewport": "현재 화면",
-+  "search_query_label": "검색어:",
-+  "select_bookmark_category_to_export": "내보낼 목록을 하나 선택하세요.",
-+  "select_bookmark_item_to_delete": "삭제할 목록·장소·경로 기록을 선택하세요.",
-+  "select_transit_route": "노선 선택…",
-+  "selected_item_not_bookmark_category": "선택한 항목은 목록이 아닙니다.",
-+  "show_route_turns": "회전 지점 표시",
-+  "switch_coordinates_format": "좌표 형식 바꾸기",
-+  "track_title_with_type": "%1 (경로 기록)",
-+  "unnamed_track": "이름 없음",
-+  "update_or_delete_region_confirmation": "%1 지도를 업데이트하거나 삭제할까요?",
-+  "welcome_to_app": "%1에 오신 것을 환영합니다",
-+  "wikipedia_place_title": "위키백과: %1",
-+  "wired_internet": "유선",
-+  "clear_route": "경로 지우기",
-+  "locale_label": "언어:",
-+  "create_feature": "장소 추가",
-+  "create_feature_tooltip": "위치를 클릭한 뒤 다시 클릭하면 장소를 추가합니다",
-+  "upload_edits": "편집 내용 올리기",
-+  "km": "km",
-+  "m": "m",
-+  "category_atm": "ATM",
-+  "apartment_numbers": "세대 번호",
-+  "%1: this map is not included in the offline kit.": "%1: 이 지역 지도는 오프라인 키트에 들어 있지 않습니다.",
-+  "Nearby shelters": "가까운 대피시설",
-+  "All facilities": "대피소·급수시설 모두",
-+  "Civil defence shelters": "민방위 대피소만",
-+  "Emergency water": "비상급수시설만",
-+  "Set as destination": "도착지로 정하기",
-+  "Click to show it on the map; double-click to set it as the destination.": "클릭하면 지도에서 보여 주고, 두 번 클릭하면 도착지로 정합니다.",
-+  "Public data. Whether a place is open or has water is not confirmed; follow official guidance first.": "공공데이터 기준입니다. 현재 개방·급수 가능 여부는 확인되지 않으니 공식 안내를 먼저 따르세요.",
-+  "Loading saved places...": "저장한 장소를 불러오는 중...",
-+  "No facility lists. Open the map from Korea SOS Atlas to add them.": "대피시설 목록이 없습니다. Korea SOS Atlas에서 지도를 열면 추가됩니다.",
-+  "Distance from: route start": "거리 기준: 출발지",
-+  "Distance from: route start (%1)": "거리 기준: 출발지 (%1)",
-+  "Distance from: current position (GPS)": "거리 기준: 현재 위치 (GPS)",
-+  "Distance from: map centre. Move the map to search another area.": "거리 기준: 지도 중심. 지도를 옮기면 그 주변으로 다시 찾습니다.",
-+  "Shelters and water points near the searched place or the map centre": "검색한 장소(없으면 지도 중심) 근처의 대피소·급수시설",
-+  "Distance from: selected place": "거리 기준: 검색·선택한 장소",
-+  "Distance from: selected place (%1)": "거리 기준: 검색·선택한 장소 (%1)",
-+  "Start and destination": "출발지 · 목적지",
-+  "Choose a place in the search results, the nearby shelters list or on the map, then use its Start or Destination button.": "검색 결과, 가까운 대피시설 목록, 지도에서 장소를 고른 뒤 출발지·목적지 버튼을 누르세요.",
-+  "Railway or subway station": "지하철·기차역"
-+}
 diff --git a/qt/atlas_location.hpp b/qt/atlas_location.hpp
 new file mode 100644
-index 0000000000..5019bcdf84
+index 0000000000..9e4b313ab2
 --- /dev/null
 +++ b/qt/atlas_location.hpp
 @@ -0,0 +1,13 @@
-+// Korea SOS Atlas Kit modification, 2026-11-14. Apache-2.0.
++// Global SOS Atlas Kit modification, 2026-11-14. Apache-2.0.
 +#pragma once
 +
 +#include <cstdint>
@@ -566,11 +350,11 @@ index 0000000000..5019bcdf84
 +}  // namespace qt
 diff --git a/qt/atlas_location_tests.cpp b/qt/atlas_location_tests.cpp
 new file mode 100644
-index 0000000000..ab08120804
+index 0000000000..b4cfe81eb4
 --- /dev/null
 +++ b/qt/atlas_location_tests.cpp
 @@ -0,0 +1,10 @@
-+// Korea SOS Atlas Kit modification, 2026-11-14. Apache-2.0.
++// Global SOS Atlas Kit modification, 2026-11-14. Apache-2.0.
 +#include "atlas_location.hpp"
 +
 +static_assert(!qt::AtlasHasFreshFix(false, 100, 100));
@@ -582,14 +366,13 @@ index 0000000000..ab08120804
 +int main() {}
 diff --git a/qt/atlas_navigation.cpp b/qt/atlas_navigation.cpp
 new file mode 100644
-index 0000000000..51e99a26aa
+index 0000000000..6309c663e3
 --- /dev/null
 +++ b/qt/atlas_navigation.cpp
-@@ -0,0 +1,246 @@
-+// Korea SOS Atlas Kit modification, 2026-11-14. Apache-2.0; upstream notices retained.
+@@ -0,0 +1,194 @@
++// Global SOS Atlas Kit modification, 2026-11-14. Apache-2.0; upstream notices retained.
 +#include "qt/mainwindow.hpp"
 +#include "qt/atlas_location.hpp"
-+#include "qt/atlas_nearby.hpp"
 +#include "qt/draw_widget.hpp"
 +#include "map/framework.hpp"
 +#include "geometry/mercator.hpp"
@@ -597,9 +380,6 @@ index 0000000000..51e99a26aa
 +#include "routing/routing_options.hpp"
 +#include <QtCore/QDateTime>
 +#include <QtCore/QTimer>
-+#include <QtCore/QFile>
-+#include <QtCore/QJsonDocument>
-+#include <QtCore/QJsonObject>
 +#include <cmath>
 +#include <QtWidgets/QComboBox>
 +#include <QtWidgets/QToolBar>
@@ -703,30 +483,6 @@ index 0000000000..51e99a26aa
 +  dock->setWidget(panel);
 +  dock->setMinimumWidth(290);
 +  addDockWidget(Qt::LeftDockWidgetArea, dock);
-+  auto * nearby = CreateAtlasNearby(this, GetFramework());
-+  addDockWidget(Qt::RightDockWidgetArea, nearby);
-+  tabifyDockWidget(m_Docks[kSearchDock], nearby);
-+  nearby->hide();  // search first; the toolbar button opens the list
-+  auto * nearbyAction = new QAction(AtlasShelterIcon(), tr("Nearby shelters"), this);
-+  nearbyAction->setCheckable(true);
-+  nearbyAction->setToolTip(tr("Shelters and water points near the searched place or the map centre"));
-+  connect(nearbyAction, &QAction::triggered, this, [nearby](bool on)
-+  {
-+    if (on) { nearby->show(); nearby->raise(); }
-+    else nearby->hide();
-+  });
-+  connect(nearby, &QDockWidget::visibilityChanged, nearbyAction, &QAction::setChecked);
-+  // Search shares the tab area: a click on its button only showed it (it was already shown,
-+  // behind the nearby tab), so also bring it to the front.
-+  connect(m_pSearchAction, &QAction::triggered, this, [this](bool on) { if (on) m_Docks[kSearchDock]->raise(); });
-+  for (auto * bar : findChildren<QToolBar *>())
-+  {
-+    auto const actions = bar->actions();
-+    auto const i = actions.indexOf(m_pSearchAction);
-+    if (i < 0) continue;
-+    bar->insertAction(i + 1 < actions.size() ? actions[i + 1] : nullptr, nearbyAction);
-+    break;
-+  }
 +  // The place panel stays below the lists (see HidePlacePage) with the route points or a hint.
 +  m_Docks[kPlacePageDock]->setFeatures(QDockWidget::NoDockWidgetFeatures);
 +  HidePlacePage();
@@ -739,30 +495,6 @@ index 0000000000..51e99a26aa
 +void MainWindow::UpdateAtlasNavigation()
 +{
 +  auto & rm = GetFramework().GetRoutingManager();
-+  // Local handoff from the reviewed SOS facility catalog. No online geocoding.
-+  auto const requestPath = qEnvironmentVariable("SOS_ATLAS_REQUEST");
-+  QFile request(requestPath);
-+  if (!requestPath.isEmpty() && request.exists() && request.size() < 8192 && request.open(QIODevice::ReadOnly))
-+  {
-+    auto const data = QJsonDocument::fromJson(request.readAll()).object();
-+    request.close();
-+    request.remove();
-+    double const lat = data.value("lat").toDouble(0), lon = data.value("lon").toDouble(0);
-+    auto const name = data.value("name").toString();
-+    if (std::isfinite(lat) && std::isfinite(lon) && lat >= 33 && lat <= 39 && lon >= 124 && lon <= 132 && !name.isEmpty())
-+    {
-+      RouteMarkData target;
-+      target.m_pointType = RouteMarkType::Finish;
-+      target.m_position = mercator::FromLatLon(lat, lon);
-+      target.m_title = name.toStdString();
-+      auto const position = target.m_position;
-+      rm.AddRoutePoint(std::move(target), routing::RoutingOptions::LoadRouteOptimizationFromSettings());
-+      GetFramework().ShowRect(mercator::RectByCenterXYAndSizeInMeters(position, 1000));
-+      if (rm.GetRoutePoints().size() >= 2) rm.BuildRoute();
-+      raise();
-+      activateWindow();
-+    }
-+  }
 +  if (!AtlasHasFreshFix(m_atlasHasFix, m_atlasFixTime, QDateTime::currentSecsSinceEpoch()) && rm.IsRoutingFollowing())
 +    rm.DisableFollowMode();
 +  QString start = tr("Not selected"), finish = start;
@@ -778,7 +510,7 @@ index 0000000000..51e99a26aa
 +  if (auto * hint = qobject_cast<QLabel *>(m_Docks[kPlacePageDock]->widget()); hint && hint->objectName() == "atlasPlaceHint")
 +  {
 +    auto const text = tr("Start: %1\nDestination: %2").arg(start, finish) + "\n\n" +
-+                      tr("Choose a place in the search results, the nearby shelters list or on the map, then use its Start or Destination button.");
++                      tr("Choose a place in the search results or on the map, then use its Start or Destination button.");
 +    if (hint->text() != text) hint->setText(text);
 +  }
 +  {
@@ -832,403 +564,12 @@ index 0000000000..51e99a26aa
 +  else if (m_atlasSteps->count() == 0) m_atlasSteps->addItems(steps);
 +}
 +} // namespace qt
-diff --git a/qt/atlas_nearby.cpp b/qt/atlas_nearby.cpp
-new file mode 100644
-index 0000000000..016f2660fc
---- /dev/null
-+++ b/qt/atlas_nearby.cpp
-@@ -0,0 +1,335 @@
-+// Korea SOS Atlas Kit modification, 2026-11-26. Apache-2.0; upstream notices retained.
-+#include "qt/atlas_nearby.hpp"
-+
-+#include "map/bookmark.hpp"
-+#include "map/bookmark_manager.hpp"
-+#include "map/framework.hpp"
-+#include "map/place_page_info.hpp"
-+#include "map/routing_mark.hpp"
-+
-+#include "geometry/distance_on_sphere.hpp"
-+#include "geometry/mercator.hpp"
-+
-+#include <QtCore/QElapsedTimer>
-+#include <QtCore/QTimer>
-+#include <QtGui/QIcon>
-+#include <QtGui/QPainter>
-+#include <QtGui/QPainterPath>
-+#include <QtGui/QPixmap>
-+#include <QtWidgets/QComboBox>
-+#include <QtWidgets/QDockWidget>
-+#include <QtWidgets/QLabel>
-+#include <QtWidgets/QListWidget>
-+#include <QtWidgets/QPushButton>
-+#include <QtWidgets/QVBoxLayout>
-+
-+#include <algorithm>
-+#include <limits>
-+#include <optional>
-+#include <string>
-+#include <vector>
-+
-+namespace qt
-+{
-+namespace
-+{
-+// Document name written by the kit (src/map_places.rs): "대피시설 · <province>".
-+constexpr char kListPrefix[] = "대피시설 · ";
-+constexpr size_t kShown = 30;
-+// The list follows an origin once it has moved this far.
-+constexpr double kResortMeters = 30;
-+
-+enum Kind { kAll = 0, kShelter, kWater };
-+
-+struct Place
-+{
-+  kml::MarkId m_id;
-+  m2::PointD m_pivot;
-+  QString m_name;
-+  QString m_address;
-+  bool m_water;
-+};
-+
-+QString Distance(double meters)
-+{
-+  if (meters < 1000)
-+    return QString("%1 m").arg(static_cast<int>(meters + 0.5));
-+  return QString("%1 km").arg(meters / 1000, 0, 'f', meters < 10000 ? 2 : 1);
-+}
-+
-+class NearbyPanel final : public QWidget
-+{
-+public:
-+  NearbyPanel(QWidget * parent, Framework & framework) : QWidget(parent), m_framework(framework)
-+  {
-+    auto * layout = new QVBoxLayout(this);
-+    m_kind = new QComboBox(this);
-+    m_kind->setObjectName("atlasNearbyKind");
-+    m_kind->addItem(tr("All facilities"), kAll);
-+    m_kind->addItem(tr("Civil defence shelters"), kShelter);
-+    m_kind->addItem(tr("Emergency water"), kWater);
-+    connect(m_kind, &QComboBox::currentIndexChanged, this, [this](int) { m_dirty = true; Tick(); });
-+    m_origin = new QLabel(this);
-+    m_origin->setWordWrap(true);
-+    m_list = new QListWidget(this);
-+    m_list->setObjectName("atlasNearbyList");
-+    m_list->setWordWrap(true);
-+    m_list->setAlternatingRowColors(true);
-+    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem * item) { Show(item); });
-+    connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem * item) { SetDestination(item); });
-+    m_destination = new QPushButton(tr("Set as destination"), this);
-+    m_destination->setObjectName("atlasNearbyDestination");
-+    m_destination->setEnabled(false);
-+    connect(m_list, &QListWidget::currentItemChanged, this,
-+            [this](QListWidgetItem * item, QListWidgetItem *) { m_destination->setEnabled(item != nullptr); });
-+    connect(m_destination, &QPushButton::clicked, this, [this] { SetDestination(m_list->currentItem()); });
-+    auto * help = new QLabel(tr("Click to show it on the map; double-click to set it as the destination."), this);
-+    help->setWordWrap(true);
-+    auto * notice = new QLabel(tr("Public data. Whether a place is open or has water is not confirmed; "
-+                                  "follow official guidance first."), this);
-+    notice->setWordWrap(true);
-+    layout->addWidget(m_kind);
-+    layout->addWidget(m_origin);
-+    layout->addWidget(m_list, 1);
-+    layout->addWidget(m_destination);
-+    layout->addWidget(help);
-+    layout->addWidget(notice);
-+
-+    auto * timer = new QTimer(this);
-+    connect(timer, &QTimer::timeout, this, [this] { Tick(); });
-+    timer->start(700);
-+    Tick();
-+  }
-+
-+private:
-+  void Load()
-+  {
-+    auto const & bm = m_framework.GetBookmarkManager();
-+    m_places.clear();
-+    for (auto const groupId : bm.GetUnsortedBmGroupsIdList())
-+    {
-+      if (!bm.GetCategoryName(groupId).starts_with(kListPrefix))
-+        continue;
-+      for (auto const markId : bm.GetUserMarkIds(groupId))
-+      {
-+        auto const * mark = bm.GetBookmark(markId);
-+        if (!mark)
-+          continue;
-+        auto const name = QString::fromStdString(mark->GetPreferredName());
-+        m_places.push_back({markId, mark->GetPivot(), name, QString::fromStdString(mark->GetDescription()),
-+                            name.startsWith(QString::fromUtf8("[비상급수]"))});
-+      }
-+    }
-+    m_dirty = true;
-+  }
-+
-+  void Tick()
-+  {
-+    if (!isVisible())
-+      return;
-+    auto const & bm = m_framework.GetBookmarkManager();
-+    if (bm.IsAsyncLoadingInProgress())
-+    {
-+      m_origin->setText(tr("Loading saved places..."));
-+      return;
-+    }
-+    if (bm.GetBmGroupsCount() != m_groups)
-+    {
-+      m_groups = bm.GetBmGroupsCount();
-+      Load();
-+    }
-+    if (m_places.empty())
-+    {
-+      m_list->clear();
-+      m_origin->setText(tr("No facility lists. Open the map from Korea SOS Atlas to add them."));
-+      return;
-+    }
-+
-+    // The place the user searched for or clicked on the map. Facilities picked from this list
-+    // do not replace it, so the list keeps its origin while the user looks through it.
-+    if (!m_framework.HasPlacePageInfo())
-+      m_selected.reset();
-+    else
-+    {
-+      auto const & info = m_framework.GetCurrentPlacePageInfo();
-+      bool const facility = info.IsBookmark() && bm.GetCategoryName(info.GetBookmarkCategoryId()).starts_with(kListPrefix);
-+      if (!facility)
-+      {
-+        m_selected = info.GetMercator();
-+        m_selectedTitle = QString::fromStdString(info.GetTitle());
-+      }
-+    }
-+
-+    // Origin: the chosen route start, the selected place, the device position, the map centre.
-+    std::optional<m2::PointD> origin;
-+    QString label;
-+    for (auto const & p : m_framework.GetRoutingManager().GetRoutePoints())
-+    {
-+      if (p.m_pointType != RouteMarkType::Start)
-+        continue;
-+      origin = p.m_position;
-+      label = p.m_isMyPosition || p.m_title.empty() ? tr("Distance from: route start")
-+                                                    : tr("Distance from: route start (%1)")
-+                                                          .arg(QString::fromStdString(p.m_title));
-+    }
-+    if (!origin && m_selected)
-+    {
-+      origin = *m_selected;
-+      label = m_selectedTitle.isEmpty() ? tr("Distance from: selected place")
-+                                        : tr("Distance from: selected place (%1)").arg(m_selectedTitle);
-+    }
-+    if (!origin)
-+    {
-+      if (auto const position = m_framework.GetCurrentPosition())
-+      {
-+        origin = *position;
-+        label = tr("Distance from: current position (GPS)");
-+      }
-+    }
-+    if (!origin)
-+    {
-+      auto const center = m_framework.GetViewportCenter();
-+      bool const settled = center == m_lastCenter;
-+      m_lastCenter = center;
-+      // Wait until the map stops moving, and keep the list when the map only moved to
-+      // the place picked from it.
-+      if (!settled)
-+        return;
-+      if (m_pickTimer.isValid())
-+      {
-+        // A place picked from the list moved the map (and the place page may shift it).
-+        // Keep the list until the user moves the map away from where that move ended.
-+        if (m_pickTimer.elapsed() < 2500)
-+          return;
-+        m_pickTimer.invalidate();
-+        m_heldCenter = center;
-+      }
-+      if (m_heldCenter && mercator::DistanceOnEarth(center, *m_heldCenter) < kResortMeters)
-+        return;
-+      m_heldCenter.reset();
-+      origin = center;
-+      label = tr("Distance from: map centre. Move the map to search another area.");
-+    }
-+    if (!m_dirty && label == m_label && m_sortedAt && mercator::DistanceOnEarth(*origin, *m_sortedAt) < kResortMeters)
-+      return;
-+    m_dirty = false;
-+    m_label = label;
-+    m_sortedAt = origin;
-+    m_origin->setText(label);
-+    Sort(*origin);
-+  }
-+
-+  void Sort(m2::PointD const & origin)
-+  {
-+    auto const kind = m_kind->currentData().toInt();
-+    auto const from = mercator::ToLatLon(origin);
-+    std::vector<std::pair<double, Place const *>> found;
-+    found.reserve(m_places.size());
-+    for (auto const & p : m_places)
-+    {
-+      if ((kind == kShelter && p.m_water) || (kind == kWater && !p.m_water))
-+        continue;
-+      found.emplace_back(ms::DistanceOnEarth(from, mercator::ToLatLon(p.m_pivot)), &p);
-+    }
-+    auto const n = std::min(found.size(), kShown);
-+    std::partial_sort(found.begin(), found.begin() + n, found.end(),
-+                      [](auto const & a, auto const & b) { return a.first < b.first; });
-+
-+    auto const selected = m_list->currentItem() ? m_list->currentItem()->data(Qt::UserRole) : QVariant();
-+    m_list->clear();
-+    for (size_t i = 0; i < n; ++i)
-+    {
-+      auto const & [meters, p] = found[i];
-+      auto * item = new QListWidgetItem(QString("%1 · %2\n%3").arg(Distance(meters), p->m_name, p->m_address), m_list);
-+      item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(p->m_id));
-+      if (selected.isValid() && selected.toULongLong() == p->m_id)
-+        m_list->setCurrentItem(item);
-+    }
-+  }
-+
-+  Place const * Find(QListWidgetItem * item) const
-+  {
-+    if (!item)
-+      return nullptr;
-+    auto const id = static_cast<kml::MarkId>(item->data(Qt::UserRole).toULongLong());
-+    auto const it = std::find_if(m_places.cbegin(), m_places.cend(), [id](Place const & p) { return p.m_id == id; });
-+    return it == m_places.cend() ? nullptr : &*it;
-+  }
-+
-+  void Show(QListWidgetItem * item)
-+  {
-+    auto const * place = Find(item);
-+    if (!place || !m_framework.GetBookmarkManager().GetBookmark(place->m_id))
-+      return;
-+    m_pickTimer.start();
-+    m_framework.ShowBookmark(place->m_id);
-+  }
-+
-+  void SetDestination(QListWidgetItem * item)
-+  {
-+    auto const * place = Find(item);
-+    if (!place)
-+      return;
-+    RouteMarkData target;
-+    target.m_pointType = RouteMarkType::Finish;
-+    target.m_position = place->m_pivot;
-+    target.m_title = place->m_name.toStdString();
-+    auto & rm = m_framework.GetRoutingManager();
-+    rm.AddRoutePoint(std::move(target), false /* optimize */);
-+    if (rm.GetRoutePoints().size() >= 2)
-+      rm.BuildRoute();
-+  }
-+
-+  Framework & m_framework;
-+  QComboBox * m_kind = nullptr;
-+  QLabel * m_origin = nullptr;
-+  QListWidget * m_list = nullptr;
-+  QPushButton * m_destination = nullptr;
-+  std::vector<Place> m_places;
-+  size_t m_groups = std::numeric_limits<size_t>::max();
-+  bool m_dirty = true;
-+  QString m_label;
-+  m2::PointD m_lastCenter;
-+  std::optional<m2::PointD> m_sortedAt;
-+  std::optional<m2::PointD> m_heldCenter;
-+  std::optional<m2::PointD> m_selected;
-+  QString m_selectedTitle;
-+  QElapsedTimer m_pickTimer;
-+};
-+}  // namespace
-+
-+QIcon AtlasShelterIcon()
-+{
-+  QPixmap pixmap(48, 48);
-+  pixmap.fill(Qt::transparent);
-+  QPainter p(&pixmap);
-+  p.setRenderHint(QPainter::Antialiasing);
-+  QPainterPath house;
-+  house.moveTo(24, 5);
-+  house.lineTo(44, 22);
-+  house.lineTo(38, 22);
-+  house.lineTo(38, 43);
-+  house.lineTo(10, 43);
-+  house.lineTo(10, 22);
-+  house.lineTo(4, 22);
-+  house.closeSubpath();
-+  p.setPen(QPen(QColor(150, 20, 20), 2));
-+  p.setBrush(QColor(214, 40, 40));
-+  p.drawPath(house);
-+  p.setPen(Qt::NoPen);
-+  p.setBrush(Qt::white);
-+  p.drawRect(21, 25, 6, 14);  // a plus sign: a place to go to
-+  p.drawRect(17, 29, 14, 6);
-+  return QIcon(pixmap);
-+}
-+
-+QDockWidget * CreateAtlasNearby(QWidget * parent, Framework & framework)
-+{
-+  auto * dock = new QDockWidget(QDockWidget::tr("Nearby shelters"), parent);
-+  dock->setObjectName("atlasNearbyDock");
-+  dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
-+  dock->setWidget(new NearbyPanel(dock, framework));
-+  dock->setMinimumWidth(320);
-+  return dock;
-+}
-+}  // namespace qt
-diff --git a/qt/atlas_nearby.hpp b/qt/atlas_nearby.hpp
-new file mode 100644
-index 0000000000..fe8b8f080b
---- /dev/null
-+++ b/qt/atlas_nearby.hpp
-@@ -0,0 +1,16 @@
-+// Korea SOS Atlas Kit modification, 2026-11-26. Apache-2.0; upstream notices retained.
-+#pragma once
-+
-+class Framework;
-+class QDockWidget;
-+class QIcon;
-+class QWidget;
-+
-+namespace qt
-+{
-+// "Nearby shelters" panel: the kit's facility lists (saved places named "대피시설 · …")
-+// sorted by distance from the route start, the searched/selected place, GPS, or the map centre.
-+QDockWidget * CreateAtlasNearby(QWidget * parent, Framework & framework);
-+// Toolbar icon for the panel (drawn, so no new resource file is needed).
-+QIcon AtlasShelterIcon();
-+}  // namespace qt
-diff --git a/qt/atlas_ui.hpp b/qt/atlas_ui.hpp
-new file mode 100644
-index 0000000000..ceeed90663
---- /dev/null
-+++ b/qt/atlas_ui.hpp
-@@ -0,0 +1,22 @@
-+// Korea SOS Atlas Kit modification, 2026-11-14. Apache-2.0; upstream notices retained.
-+#pragma once
-+#include <QtCore/QCoreApplication>
-+#include <QtCore/QFile>
-+#include <QtCore/QJsonDocument>
-+#include <QtCore/QJsonObject>
-+#include <QtCore/QTranslator>
-+
-+class AtlasTranslator final : public QTranslator
-+{
-+  QJsonObject m_strings;
-+public:
-+  AtlasTranslator() { QFile f(":/atlas/ko.json"); if (f.open(QIODevice::ReadOnly)) m_strings = QJsonDocument::fromJson(f.readAll()).object(); }
-+  bool isEmpty() const override { return m_strings.isEmpty(); }
-+  QString translate(char const *, char const * source, char const * = nullptr, int = -1) const override
-+  { return m_strings.value(QString::fromUtf8(source)).toString(); }
-+};
-+inline void InstallAtlasTranslation()
-+{
-+  static AtlasTranslator translator;
-+  QCoreApplication::installTranslator(&translator);
-+}
 diff --git a/qt/bookmark_dialog.cpp b/qt/bookmark_dialog.cpp
-index 13a148d04c..b42653c74f 100644
+index 13a148d04c..49f3331627 100644
 --- a/qt/bookmark_dialog.cpp
 +++ b/qt/bookmark_dialog.cpp
 @@ -1,3 +1,4 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: Korean usability improvements. Original license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14: usability improvements. Original license retained.
  #include "qt/bookmark_dialog.hpp"
  #include "qt/bookmark_export.hpp"
  #include "qt/qt_common/translations.hpp"
@@ -1252,11 +593,11 @@ index 13a148d04c..b42653c74f 100644
    auto const categoryIt = m_categories.find(item);
    if (categoryIt != m_categories.cend())
 diff --git a/qt/draw_widget.cpp b/qt/draw_widget.cpp
-index 385b445eae..46853a9aaf 100644
+index 385b445eae..e82d22be23 100644
 --- a/qt/draw_widget.cpp
 +++ b/qt/draw_widget.cpp
 @@ -1,3 +1,4 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: Korean usability improvements. Original license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14: usability improvements. Original license retained.
  #include "qt/draw_widget.hpp"
  
  #include "qt/create_feature_dialog.hpp"
@@ -1309,7 +650,7 @@ index 385b445eae..46853a9aaf 100644
  
  void DrawWidget::RouteAlongTrack(kml::TrackId trackId)
 diff --git a/qt/main.cpp b/qt/main.cpp
-index 499cb5bd19..a900a6496f 100644
+index 499cb5bd19..076e93dcba 100644
 --- a/qt/main.cpp
 +++ b/qt/main.cpp
 @@ -37,8 +37,10 @@
@@ -1327,7 +668,7 @@ index 499cb5bd19..a900a6496f 100644
  bool const g_logAbortLevelDummy = gflags::RegisterFlagValidator(&FLAGS_log_abort_level, &ValidateLogAbortLevel);
  
  #ifdef OMIM_OS_WINDOWS
-+// Korea SOS Atlas Kit: CPU rendering for PCs without a usable graphics driver.
++// Global SOS Atlas Kit: CPU rendering for PCs without a usable graphics driver.
 +// drape calls opengl32.dll directly, so Qt's opengl32sw.dll cannot serve it: the
 +// map stays white. Instead Mesa llvmpipe is loaded from <exe dir>\mesa under the
 +// module name opengl32.dll before anything binds it (opengl32.dll is delay-loaded,
@@ -1387,18 +728,17 @@ index 499cb5bd19..a900a6496f 100644
  
    LOG(LINFO, ("Organic Maps", platform.Version(), "built with QT:", QT_VERSION_STR, "runtime QT:", qVersion(),
 diff --git a/qt/mainwindow.cpp b/qt/mainwindow.cpp
-index e027743149..07fad20011 100644
+index e027743149..124f09cfe3 100644
 --- a/qt/mainwindow.cpp
 +++ b/qt/mainwindow.cpp
-@@ -1,4 +1,7 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: Korean usability improvements. Original license retained.
+@@ -1,4 +1,6 @@
++// Modified by Global SOS Atlas Kit, 2026-11-14: usability improvements. Original license retained.
  #include "qt/mainwindow.hpp"
-+#include "qt/atlas_ui.hpp"
 +#include <QtCore/QDateTime>
  #include "qt/about.hpp"
  #include "qt/bookmark_dialog.hpp"
  #include "qt/draw_widget.hpp"
-@@ -18,6 +21,7 @@
+@@ -18,6 +20,7 @@
  #include "map/framework.hpp"
  #include "map/place_page_info.hpp"
  
@@ -1406,24 +746,7 @@ index e027743149..07fad20011 100644
  #include "platform/platform.hpp"
  #include "platform/settings.hpp"
  
-@@ -94,6 +98,7 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
-   , m_mapcssFilePath(mapcssFilePath)
- #endif
- {
-+  InstallAtlasTranslation();
-   setGeometry(screenGeometry);
- 
-   if (m_screenshotMode)
-@@ -132,7 +137,7 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
-     caption += QString(" - ") + m_mapcssFilePath;
- #endif
- 
--  setWindowTitle(caption);
-+  setWindowTitle(caption + tr(" - Korea SOS Atlas Kit modified edition"));
-   setWindowIcon(QIcon(":/ui/logo.png"));
- 
- #ifndef OMIM_OS_WINDOWS
-@@ -168,6 +173,10 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
+@@ -168,6 +171,10 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
    }
  #endif
  
@@ -1434,7 +757,7 @@ index e027743149..07fad20011 100644
    // Always show on full screen.
    showMaximized();
  
-@@ -176,6 +185,9 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
+@@ -176,6 +183,9 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
    bool bShow = true;
    std::string const showWelcome = "ShowWelcome";
    settings::TryGet(showWelcome, bShow);
@@ -1444,7 +767,7 @@ index e027743149..07fad20011 100644
  
    if (bShow)
    {
-@@ -205,7 +217,6 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
+@@ -205,7 +215,6 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
  
    m_pDrawWidget->UpdateAfterSettingsChanged();
  
@@ -1452,7 +775,7 @@ index e027743149..07fad20011 100644
  }
  
  #if defined(OMIM_OS_WINDOWS)
-@@ -248,7 +259,8 @@ void MainWindow::CreateNavigationBar()
+@@ -248,7 +257,8 @@ void MainWindow::CreateNavigationBar()
  {
    QToolBar * pToolBar = new QToolBar(Tr("prefs_group_route"), this);
    pToolBar->setOrientation(Qt::Vertical);
@@ -1462,7 +785,7 @@ index e027743149..07fad20011 100644
    {
      m_pDrawWidget->BindHotkeys(*this);
  
-@@ -322,6 +334,7 @@ void MainWindow::CreateNavigationBar()
+@@ -322,6 +332,7 @@ void MainWindow::CreateNavigationBar()
      QAction * act =
          pToolBar->addAction(QIcon(":/navig64/routing.png"), Tr("follow_route"), this, SLOT(OnFollowRoute()));
      act->setToolTip(Tr("follow_route_mouse_shortcut_tooltip"));
@@ -1470,17 +793,17 @@ index e027743149..07fad20011 100644
      pToolBar->addAction(QIcon(":/navig64/clear-route.png"), Tr("clear_route"), this, SLOT(OnClearRoute()));
      pToolBar->addAction(QIcon(":/navig64/settings-routing.png"), Tr("routing_settings"), this,
                          SLOT(OnRoutingSettings()));
-@@ -352,7 +365,8 @@ void MainWindow::CreateNavigationBar()
+@@ -352,7 +363,8 @@ void MainWindow::CreateNavigationBar()
  
      toolBtn = m_selection->create();
      toolBtn->setToolTip(Tr("selection_mode_mouse_tooltip"));
 -    pToolBar->addWidget(toolBtn);
-+    // Korea SOS Atlas Kit: developer selection modes, hidden (it looked like an empty button).
++    // Global SOS Atlas Kit: developer selection modes, hidden (it looked like an empty button).
 +    pToolBar->addWidget(toolBtn)->setVisible(false);
  
      pToolBar->addAction(QIcon(":/navig64/clear.png"), Tr("clear"), this, SLOT(OnClearSelection()));
  
-@@ -425,8 +439,11 @@ void MainWindow::CreateNavigationBar()
+@@ -425,8 +437,11 @@ void MainWindow::CreateNavigationBar()
    qt::common::ScaleSlider::Embed(Qt::Vertical, *pToolBar, *m_pDrawWidget);
  
  #ifndef NO_DOWNLOADER
@@ -1494,7 +817,7 @@ index e027743149..07fad20011 100644
  #endif  // NO_DOWNLOADER
  
    if (m_screenshotMode)
-@@ -478,6 +495,14 @@ void MainWindow::CreateCountryStatusControls()
+@@ -478,6 +493,14 @@ void MainWindow::CreateCountryStatusControls()
      auto const status = attrs.m_status;
      auto const countryName = QString::fromStdString(storage.GetNodeLocalName(countryId));
  
@@ -1509,7 +832,7 @@ index e027743149..07fad20011 100644
      if (status == storage::NodeStatus::NotDownloaded)
      {
        m_downloadButton->setVisible(true);
-@@ -536,6 +561,9 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
+@@ -536,6 +559,9 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
  {
    ASSERT_NOT_EQUAL(errorCode, location::ENoError, ());
    LOG(LWARNING, ("Location error:", errorCode));
@@ -1519,7 +842,7 @@ index e027743149..07fad20011 100644
  
    // Keep "My position" enabled so the user can retry after fixing the cause.
    if (m_pDrawWidget != nullptr)
-@@ -544,6 +572,10 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
+@@ -544,6 +570,10 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
  
  void MainWindow::OnLocationUpdated(location::GpsInfo const & info)
  {
@@ -1530,7 +853,7 @@ index e027743149..07fad20011 100644
    m_pDrawWidget->GetFramework().OnLocationUpdate(info);
  }
  
-@@ -802,12 +834,14 @@ void MainWindow::CreateSearchBarAndPanel()
+@@ -802,12 +832,14 @@ void MainWindow::CreateSearchBarAndPanel()
  {
    CreatePanelImpl(kSearchDock, Qt::RightDockWidgetArea, Tr("search"), QKeySequence(), nullptr);
  
@@ -1546,7 +869,7 @@ index e027743149..07fad20011 100644
  
    // Deactivate map selection whenever the panel is hidden (X button on dock, action button, etc.).
    connect(m_Docks[kPlacePageDock], &QDockWidget::visibilityChanged, this, [this](bool visible)
-@@ -838,11 +872,25 @@ void MainWindow::ShowPlacePage(place_page::Info const & info)
+@@ -838,11 +870,25 @@ void MainWindow::ShowPlacePage(place_page::Info const & info)
    dock->setWidget(widget);
    dock->show();
    dock->raise();
@@ -1556,7 +879,7 @@ index e027743149..07fad20011 100644
  void MainWindow::HidePlacePage()
  {
 -  m_Docks[kPlacePageDock]->hide();
-+  // Korea SOS Atlas Kit: keep the panel where it is, so the search and nearby lists keep
++  // Global SOS Atlas Kit: keep the panel where it is, so the search list keeps
 +  // their size and the Start/Destination buttons come back in the same place. The panel shows
 +  // the chosen route points instead (filled in by UpdateAtlasNavigation).
 +  QDockWidget * dock = m_Docks[kPlacePageDock];
@@ -1574,11 +897,11 @@ index e027743149..07fad20011 100644
  
  void MainWindow::CreatePanelImpl(size_t i, Qt::DockWidgetArea area, QString const & name, QKeySequence const & hotkey,
 diff --git a/qt/mainwindow.hpp b/qt/mainwindow.hpp
-index d879a0645d..dc908b9312 100644
+index d879a0645d..ee6d979d6b 100644
 --- a/qt/mainwindow.hpp
 +++ b/qt/mainwindow.hpp
 @@ -1,3 +1,4 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: Korean usability improvements. Original license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14: usability improvements. Original license retained.
  #pragma once
  #include "qt/selection.hpp"
  
@@ -1610,11 +933,11 @@ index d879a0645d..dc908b9312 100644
    void CreatePlacePagePanel();
    void CreateCountryStatusControls();
 diff --git a/qt/place_page_dialog_common.cpp b/qt/place_page_dialog_common.cpp
-index 81be16c909..745fafd4b8 100644
+index 81be16c909..2b883484a0 100644
 --- a/qt/place_page_dialog_common.cpp
 +++ b/qt/place_page_dialog_common.cpp
 @@ -1,3 +1,4 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: Korean usability improvements. Original license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14: usability improvements. Original license retained.
  #include "qt/place_page_dialog_common.hpp"
  #include "qt/qt_common/translations.hpp"
  
@@ -1633,7 +956,7 @@ index 81be16c909..745fafd4b8 100644
    QToolBar * toolBar = new QToolBar(parent);
    toolBar->setIconSize(QSize(20, 20));
 +  toolBar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-+  // Korea SOS Atlas Kit: framed buttons so it is clear what can be clicked.
++  // Global SOS Atlas Kit: framed buttons so it is clear what can be clicked.
 +  toolBar->setStyleSheet(
 +      "QToolBar { spacing: 6px; }"
 +      "QToolButton { border: 1px solid palette(mid); border-radius: 6px; padding: 4px 10px;"
@@ -1647,7 +970,7 @@ index 81be16c909..745fafd4b8 100644
  
    QAction * stopAction = toolBar->addAction(QIcon(":/navig64/point-intermediate.png"), qt::Tr("placepage_add_stop"));
    stopAction->setToolTip(qt::Tr("placepage_add_stop"));
-+  // Korea SOS Atlas Kit: a greyed-out button looked clickable; show it only when it works.
++  // Global SOS Atlas Kit: a greyed-out button looked clickable; show it only when it works.
 +  stopAction->setVisible(drawWidget->GetFramework().GetRoutingManager().GetRoutePoints().size() >= 2);
    QObject::connect(stopAction, &QAction::triggered, parent,
                     [drawWidget, mercator] { drawWidget->RoutePointFromPlace(RouteMarkType::Intermediate, mercator); });
@@ -1682,11 +1005,11 @@ index 81be16c909..745fafd4b8 100644
  }
  
 diff --git a/qt/place_page_dialog_user.cpp b/qt/place_page_dialog_user.cpp
-index 9ca9f4667e..4987b5b9eb 100644
+index 9ca9f4667e..16cf974e7b 100644
 --- a/qt/place_page_dialog_user.cpp
 +++ b/qt/place_page_dialog_user.cpp
 @@ -1,3 +1,4 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: display saved notes. Original license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14: display saved notes. Original license retained.
  #include "qt/place_page_dialog_user.hpp"
  
  #include "qt/draw_widget.hpp"
@@ -1717,7 +1040,7 @@ index 9ca9f4667e..4987b5b9eb 100644
  
      // Wikipedia fragment
 diff --git a/qt/qt_common/map_widget.cpp b/qt/qt_common/map_widget.cpp
-index 62f5b51d90..82f1ff4251 100644
+index 62f5b51d90..70964af52e 100644
 --- a/qt/qt_common/map_widget.cpp
 +++ b/qt/qt_common/map_widget.cpp
 @@ -13,6 +13,8 @@
@@ -1734,7 +1057,7 @@ index 62f5b51d90..82f1ff4251 100644
  #endif
  
 +#if defined(OMIM_OS_WINDOWS)
-+  // Korea SOS Atlas Kit: drape calls opengl32.dll directly. When that library has no
++  // Global SOS Atlas Kit: drape calls opengl32.dll directly. When that library has no
 +  // current context (Qt chose its own opengl32sw.dll) or offers less than OpenGL 3.2
 +  // (no graphics driver), nothing would be drawn. Exit with code 75 instead, so that
 +  // the kit reopens the viewer with CPU rendering (SOS_ATLAS_SOFTWARE_GL, qt/main.cpp).
@@ -1756,22 +1079,20 @@ index 62f5b51d90..82f1ff4251 100644
  
    emit BeforeEngineCreation();
 diff --git a/qt/res/resources.qrc b/qt/res/resources.qrc
-index fcba6ad092..dbadda2637 100644
+index fcba6ad092..28f7b78ea4 100644
 --- a/qt/res/resources.qrc
 +++ b/qt/res/resources.qrc
-@@ -1,4 +1,6 @@
-+<!-- Modified by Korea SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained. -->
+@@ -1,3 +1,4 @@
++<!-- Modified by Global SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained. -->
  <RCC>
-+    <qresource prefix="/atlas"><file alias="ko.json">../atlas_ko.json</file></qresource>
      <qresource prefix="/navig64">
          <file>search.png</file>
-         <file>up.png</file>
 diff --git a/qt/search_panel.cpp b/qt/search_panel.cpp
-index 50843d6708..e9de723ce4 100644
+index 50843d6708..adb1bfd936 100644
 --- a/qt/search_panel.cpp
 +++ b/qt/search_panel.cpp
 @@ -1,15 +1,21 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14: Korean usability improvements. Original license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14: usability improvements. Original license retained.
  #include "qt/search_panel.hpp"
  #include "qt/draw_widget.hpp"
  #include "qt/qt_common/translations.hpp"
@@ -1828,11 +1149,8 @@ index 50843d6708..e9de723ce4 100644
    connect(m_isCategory, &QCheckBox::toggled, this, &SearchPanel::RunSearch);
  
    QHBoxLayout * requestLayout = new QHBoxLayout();
-@@ -78,14 +92,38 @@ SearchPanel::SearchPanel(DrawWidget * drawWidget, QWidget * parent)
-   requestLayout->addWidget(m_pClearButton);
-   QVBoxLayout * verticalLayout = new QVBoxLayout();
+@@ -80,6 +94,9 @@ SearchPanel::SearchPanel(DrawWidget * drawWidget, QWidget * parent)
    verticalLayout->addWidget(groupBox);
-+  verticalLayout->addWidget(new QLabel(tr("Korean/English: Ctrl+Space (2-set keyboard)"), this));
    verticalLayout->addWidget(m_isCategory);
    verticalLayout->addLayout(requestLayout);
 +  m_resultsStatus = new QLabel(tr("Type a place, then select a result."), this);
@@ -1841,69 +1159,7 @@ index 50843d6708..e9de723ce4 100644
    verticalLayout->addWidget(m_pTable);
    setLayout(verticalLayout);
  }
- 
- namespace
- {
-+// "강남역" -> "강남"; empty unless the query is one word ending in 역.
-+std::string AtlasStationStem(QString const & text)
-+{
-+  auto const t = text.trimmed();
-+  if (t.size() < 2 || t.contains(' ') || !t.endsWith(QString::fromUtf8("역")))
-+    return {};
-+  return t.chopped(1).toStdString();
-+}
-+
-+bool IsAtlasStation(search::Result const & r, std::string const & stem)
-+{
-+  if (r.GetResultType() != search::Result::Type::Feature)
-+    return false;
-+  auto const & name = r.GetString();
-+  if (name != stem && name != stem + "역")
-+    return false;
-+  auto const type = classif().GetReadableObjectName(r.GetFeatureType());
-+  return type.starts_with("railway-station") || type.starts_with("railway-halt");
-+}
-+
- QTableWidgetItem * CreateItem(std::string const & s)
- {
-   QTableWidgetItem * item = new QTableWidgetItem(QString::fromStdString(s));
-@@ -131,6 +169,26 @@ void SearchPanel::OnEverywhereSearchResults(uint64_t timestamp, search::Results
-     return;
- 
-   m_results = std::move(results);
-+  if (!m_stations.empty())
-+  {
-+    search::Results merged;
-+    for (auto station : m_stations)
-+      merged.AddResultNoChecks(std::move(station));
-+    for (auto const & r : m_results)
-+    {
-+      bool const duplicate = r.GetResultType() == search::Result::Type::Feature &&
-+                             std::any_of(m_stations.cbegin(), m_stations.cend(), [&r](search::Result const & s)
-+                             { return s.GetFeatureID() == r.GetFeatureID(); });
-+      if (!duplicate)
-+      {
-+        auto copy = r;
-+        merged.AddResultNoChecks(std::move(copy));
-+      }
-+    }
-+    if (m_results.IsEndMarker())
-+      merged.SetEndMarker(m_results.IsEndedCancelled());
-+    m_results = std::move(merged);
-+  }
-   ClearTable();
- 
-   for (auto const & res : m_results)
-@@ -152,6 +210,8 @@ void SearchPanel::OnEverywhereSearchResults(uint64_t timestamp, search::Results
- 
-     int const rowCount = m_pTable->rowCount();
-     m_pTable->insertRow(rowCount);
-+    if (static_cast<size_t>(rowCount) < m_stations.size())  // Korea SOS Atlas Kit: name alone ("강남") is unclear
-+      strHigh.append(" <font color=\"gray\">· " + tr("Railway or subway station") + "</font>");
-     m_pTable->setCellWidget(rowCount, 1, new QLabel(strHigh));
-     m_pTable->setItem(rowCount, 2, CreateItem(res.GetAddress()));
- 
-@@ -174,7 +234,10 @@ void SearchPanel::OnEverywhereSearchResults(uint64_t timestamp, search::Results
+@@ -174,7 +191,10 @@ void SearchPanel::OnEverywhereSearchResults(uint64_t timestamp, search::Results
    GetFramework().FillSearchResultsMarks(true /* clear */, m_results);
  
    if (m_results.IsEndMarker())
@@ -1914,7 +1170,7 @@ index 50843d6708..e9de723ce4 100644
  }
  
  bool SearchPanel::Try3dModeCmd(std::string const & str)
-@@ -213,7 +276,7 @@ std::string SearchPanel::GetCurrentInputLocale()
+@@ -213,7 +233,7 @@ std::string SearchPanel::GetCurrentInputLocale()
    // Hardcode search input language.
    // return "de";
  
@@ -1923,7 +1179,7 @@ index 50843d6708..e9de723ce4 100644
    loc.replace('_', '-');
    auto res = loc.toStdString();
    if (CategoriesHolder::MapLocaleToInteger(res) < 0)
-@@ -237,6 +300,9 @@ void SearchPanel::OnSearchTextChanged(QString const & str)
+@@ -237,6 +257,9 @@ void SearchPanel::OnSearchTextChanged(QString const & str)
  
    if (normalized.empty())
    {
@@ -1933,7 +1189,7 @@ index 50843d6708..e9de723ce4 100644
      GetFramework().GetSearchAPI().CancelAllSearches();
  
      // hide X button
-@@ -250,16 +316,46 @@ void SearchPanel::OnSearchTextChanged(QString const & str)
+@@ -250,16 +273,20 @@ void SearchPanel::OnSearchTextChanged(QString const & str)
    using namespace search;
    if (m_mode == Mode::Everywhere)
    {
@@ -1947,7 +1203,6 @@ index 50843d6708..e9de723ce4 100644
 -
 -    if (GetFramework().GetSearchAPI().SearchEverywhere(std::move(params)))
 -      StartBusyIndicator();
-+    m_stations.clear();
 +    auto const runMain = [this, normalized, isCategory, timestamp]
 +    {
 +      EverywhereSearchParams params{normalized,
@@ -1961,41 +1216,16 @@ index 50843d6708..e9de723ce4 100644
 +      if (GetFramework().GetSearchAPI().SearchEverywhere(std::move(params)))
 +        StartBusyIndicator();
 +    };
-+    // Korea SOS Atlas Kit: OpenStreetMap names Korean stations without "역" (강남역 is "강남"),
-+    // so "강남역" only finds exits, bus stops and shops. For a query ending in 역, first look
-+    // up stations named after the stem and list them above the normal results.
-+    auto const stem = AtlasStationStem(str);
-+    if (stem.empty())
-+      runMain();
-+    else
-+    {
-+      EverywhereSearchParams params{stem + " ",
-+                                    GetCurrentInputLocale(),
-+                                    {} /* timeout */,
-+                                    false /* isCategory */,
-+                                    [this, timestamp, stem, runMain](Results results)
-+      {
-+        if (timestamp != m_timestamp || !results.IsEndMarker())
-+          return;
-+        for (auto const & r : results)
-+          if (IsAtlasStation(r, stem))
-+            m_stations.push_back(r);
-+        runMain();
-+      }};
-+      if (GetFramework().GetSearchAPI().SearchEverywhere(std::move(params)))
-+        StartBusyIndicator();
-+      else
-+        runMain();
-+    }
++    runMain();
    }
    else if (m_mode == Mode::Viewport)
    {
 diff --git a/qt/search_panel.hpp b/qt/search_panel.hpp
-index 9ea47c4fcb..4eae213f32 100644
+index 9ea47c4fcb..a02ac6d563 100644
 --- a/qt/search_panel.hpp
 +++ b/qt/search_panel.hpp
 @@ -1,8 +1,11 @@
-+// Modified by Korea SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained.
++// Modified by Global SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained.
  #pragma once
  
  #include "search/mode.hpp"
@@ -2022,11 +1252,3 @@ index 9ea47c4fcb..4eae213f32 100644
    QPushButton * m_pClearButton;
    QTimer * m_pAnimationTimer;
    QCheckBox * m_isCategory;
-@@ -34,6 +39,7 @@ class SearchPanel : public QWidget
-   QPixmap m_busyIcon;
- 
-   search::Results m_results;
-+  std::vector<search::Result> m_stations;  // Korea SOS Atlas Kit: "…역" lookups
- 
-   search::Mode m_mode;
-   uint64_t m_timestamp;

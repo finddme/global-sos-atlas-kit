@@ -1544,9 +1544,6 @@ fn hit(x: u16, y: u16, w: u16, h: u16, a: &App, count: usize) -> Option<(u8, usi
         }
     }
     if y == bottom - 1 {
-        if (44..64).contains(&x) && a.collection.is_empty() {
-            return Some((7, 0));
-        }
         if (2..18).contains(&x) {
             return Some((4, 0));
         }

@@ -3,7 +3,7 @@
 #
 # Base: Organic Maps release 2026.11.11-39 (the first release line with
 # upstream Windows support), plus integrations/organicmaps/
-# desktop-usability-2026.11.patch. The steps mirror upstream's own Windows CI
+# global-2026.11.patch. The steps mirror upstream's own Windows CI
 # (.github/workflows/build-cmake.yaml at that commit) and its "direct"
 # distribution staging (tools/windows/stage_runtime.py). Upstream stages Qt
 # without the compiler runtime, so the Visual C++ runtime DLLs are added
@@ -15,7 +15,7 @@ on:
   push:
     branches: [main]
     paths:
-      - integrations/organicmaps/desktop-usability-2026.11.patch
+      - integrations/organicmaps/global-2026.11.patch
       - .github/workflows/organicmaps-windows.yml
 
 permissions:
@@ -62,8 +62,8 @@ jobs:
         working-directory: om
         run: |
           test "$(git rev-parse HEAD)" = "$OM_COMMIT"
-          git apply --check ../kit/integrations/organicmaps/desktop-usability-2026.11.patch
-          git apply ../kit/integrations/organicmaps/desktop-usability-2026.11.patch
+          git apply --check ../kit/integrations/organicmaps/global-2026.11.patch
+          git apply ../kit/integrations/organicmaps/global-2026.11.patch
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -170,12 +170,12 @@ jobs:
           stage="$GITHUB_WORKSPACE/stage"
           notice="$stage/licenses/global-sos-atlas-kit"
           mkdir -p "$notice"
-          cp kit/integrations/organicmaps/desktop-usability-2026.11.patch "$notice/"
+          cp kit/integrations/organicmaps/global-2026.11.patch "$notice/"
           cp kit/integrations/organicmaps/LICENSE kit/integrations/organicmaps/NOTICE "$notice/"
           cat > "$notice/README.txt" <<EOF
           Organic Maps desktop viewer, Global SOS Atlas Kit modified edition.
           Upstream: https://github.com/$OM_REPOSITORY at $OM_COMMIT (2026.11.11-39).
-          Modifications: desktop-usability-2026.11.patch in this folder (Apache-2.0).
+          Modifications: global-2026.11.patch in this folder (Apache-2.0).
           Built by: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           Kit source commit: $GITHUB_SHA
           Map data is not included; it is subject to the Organic Maps Binary Data License.
