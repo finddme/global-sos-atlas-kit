@@ -9,11 +9,12 @@ The kit's map window is the Organic Maps desktop viewer with a patch. Organic Ma
 
 - Search and routing made easier on a desktop: start and destination buttons on places, a route panel, results list that keeps its place, clearer selection colours.
 - Settings stay inside the portable folder on Windows (`SOS_ATLAS_SETTINGS_DIR`).
-- Offline mode (`SOS_ATLAS_OFFLINE=1`): every network request is refused before a socket is opened and the download controls are hidden.
+- Network: the only thing the viewer may fetch is a map file from this project's GitHub releases (`libs/platform/atlas_release.hpp`). Any other request is refused before a socket is opened, and a download may only be redirected to GitHub's own file hosts. Organic Maps' servers are never contacted; terrain files, map diffs and edit uploads are off.
+- `Download Maps` lists countries and regions and fetches them from those releases, after checking for free space.
 - CPU rendering fallback on Windows for PCs without a usable graphics driver (`SOS_ATLAS_SOFTWARE_GL=1`, Mesa llvmpipe).
 - The Organic Maps name, logo and map attribution are unchanged; the About box says this is a modified edition.
 
-Country downloads from this project's release files are being added (see the maps workflow and `integrations/maps/`).
+The releases are filled by the maps workflow; see `integrations/maps/`.
 
 ## Windows build
 

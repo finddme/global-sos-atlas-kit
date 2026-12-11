@@ -816,7 +816,11 @@ fn status_sections(
         } else {
             kv(Some(GREEN), "Rendering", "Graphics card".into())
         },
-        kv(Some(GREEN), "Internet", "Not used (offline mode)".into()),
+        kv(
+            Some(GREEN),
+            "Internet",
+            "Only to download maps you choose".into(),
+        ),
     ];
     if m.cpu {
         map.push(Button("[g Use graphics card]".into(), 17));

@@ -194,52 +194,111 @@ index c322095397..d67915978b 100644
    std::set<FeatureID> m_visitedSearchMarks;
 +  FeatureID m_selected;
  };
-diff --git a/libs/platform/atlas_offline.hpp b/libs/platform/atlas_offline.hpp
+diff --git a/libs/platform/atlas_release.hpp b/libs/platform/atlas_release.hpp
 new file mode 100644
-index 0000000000..ca7640a979
+index 0000000000..e4fb8a0b77
 --- /dev/null
-+++ b/libs/platform/atlas_offline.hpp
-@@ -0,0 +1,20 @@
-+// Global SOS Atlas Kit modification, 2026-11-25. Apache-2.0; upstream notices retained.
++++ b/libs/platform/atlas_release.hpp
+@@ -0,0 +1,60 @@
++// Global SOS Atlas Kit modification, 2026-12-11. Apache-2.0.
 +#pragma once
-+#include <cstdlib>
-+#include <cstring>
++#include <cstdint>
++#include <string>
++#include <string_view>
 +
++// Map files come from this project's GitHub releases and from nowhere else:
++//   maps-<edition>-a  files whose name starts with A..M (any case)
++//   maps-<edition>-b  every other file
++// GitHub stores spaces in file names as dots. Same rules as integrations/maps/names.py in the kit.
 +namespace platform
 +{
-+// The kit launches the viewer with SOS_ATLAS_OFFLINE=1. The viewer then makes no
-+// network requests at all: map downloads, update checks, server pings and edit
-+// uploads fail before any socket is opened, and the download UI is hidden.
-+inline bool AtlasOffline()
++inline std::string_view constexpr kAtlasRepository = "https://github.com/finddme/global-sos-atlas-kit/";
++
++inline std::string AtlasReleasePath(std::string const & fileName, int64_t edition)
 +{
-+  static bool const offline = []
++  char const first = fileName.empty() ? 'z' : static_cast<char>(fileName[0] | 0x20);
++  std::string asset = fileName;
++  for (char & c : asset)
++    if (c == ' ')
++      c = '.';
++  return "releases/download/maps-" + std::to_string(edition) + (first >= 'a' && first <= 'm' ? "-a/" : "-b/") + asset;
++}
++
++/// A map file in this project's releases, spelled exactly as AtlasReleasePath spells it.
++inline bool AtlasRequestAllowed(std::string_view url)
++{
++  auto const take = [&url](std::string_view prefix)
 +  {
-+    char const * v = std::getenv("SOS_ATLAS_OFFLINE");
-+    return v != nullptr && std::strcmp(v, "1") == 0;
-+  }();
-+  return offline;
++    if (!url.starts_with(prefix))
++      return false;
++    url.remove_prefix(prefix.size());
++    return true;
++  };
++  if (!take(kAtlasRepository) || !take("releases/download/maps-"))
++    return false;
++
++  auto const isDigit = [](char c) { return c >= '0' && c <= '9'; };
++  if (url.empty() || !isDigit(url.front()))
++    return false;
++  while (!url.empty() && isDigit(url.front()))
++    url.remove_prefix(1);
++  if (!take("-a/") && !take("-b/"))
++    return false;
++
++  if (url.size() <= 4 || !url.ends_with(".mwm") || url.front() == '.' || url.find("..") != std::string_view::npos)
++    return false;
++  for (char const c : url)
++    if (!isDigit(c) && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && c != '_' && c != '-' && c != '.')
++      return false;
++  return true;
++}
++
++/// Where GitHub sends a release download on to. Only checked as the target of a redirect.
++inline bool AtlasRedirectAllowed(std::string_view url)
++{
++  return url.starts_with("https://release-assets.githubusercontent.com/") ||
++         url.starts_with("https://objects.githubusercontent.com/");
 +}
 +}  // namespace platform
 diff --git a/libs/platform/http_client_qt.cpp b/libs/platform/http_client_qt.cpp
-index 627ae2595f..9946d4b704 100644
+index 627ae2595f..7636ff1044 100644
 --- a/libs/platform/http_client_qt.cpp
 +++ b/libs/platform/http_client_qt.cpp
 @@ -1,5 +1,7 @@
  #include "platform/http_client_qt.hpp"
  
-+#include "platform/atlas_offline.hpp"
++#include "platform/atlas_release.hpp"
 +
  #include "base/logging.hpp"
  
  #include <QBuffer>
-@@ -528,6 +530,19 @@ HttpClient::RequestHandle HttpClient::RunHttpRequestAsync(CompletionHandler hand
+@@ -165,6 +167,17 @@ void HttpClientReply::AttachReply(QNetworkReply * reply)
+   connect(reply, &QNetworkReply::readyRead, this, &HttpClientReply::OnReadyRead);
+   connect(reply, &QNetworkReply::downloadProgress, this, &HttpClientReply::OnDownloadProgress);
+   connect(reply, &QNetworkReply::finished, this, &HttpClientReply::OnFinished);
++  // Global SOS Atlas Kit: see UserVerifiedRedirectPolicy below.
++  connect(reply, &QNetworkReply::redirected, this, [reply](QUrl const & url)
++  {
++    if (AtlasRedirectAllowed(url.toEncoded().toStdString()))
++    {
++      emit reply->redirectAllowed();
++      return;
++    }
++    LOG(LWARNING, ("Redirect refused:", url.host().toStdString()));
++    reply->abort();
++  });
+ 
+   // TODO(klahr): Remove when Qt 5 is dropped.
+ #if QT_VERSION < QT_VERSION_CHECK(5, 15, 0)
+@@ -528,6 +541,20 @@ HttpClient::RequestHandle HttpClient::RunHttpRequestAsync(CompletionHandler hand
    RequestHandle handle;
    handle.m_impl = std::make_shared<RequestHandle::Impl>();
  
-+  // Global SOS Atlas Kit offline mode: fail like an unreachable network, before any socket.
-+  if (AtlasOffline())
++  // Global SOS Atlas Kit: anything but a map file of the kit's releases fails like an
++  // unreachable network, before any socket is opened.
++  if (!AtlasRequestAllowed(m_urlRequested))
 +  {
-+    LOG(LINFO, ("Offline mode: network request refused:", m_urlRequested));
++    LOG(LINFO, ("Network request refused:", m_urlRequested));
 +    if (handler)
 +    {
 +      Result result;
@@ -252,6 +311,28 @@ index 627ae2595f..9946d4b704 100644
    QNetworkRequest request(QUrl(QString::fromStdString(m_urlRequested)));
  
    // TODO(klahr): Keep only setTransferTimeout() when Qt 5 is dropped.
+@@ -564,7 +591,7 @@ HttpClient::RequestHandle HttpClient::RunHttpRequestAsync(CompletionHandler hand
+   // TODO(klahr): Keep only the redirect policy when Qt 5 is dropped.
+ #if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
+   if (m_followRedirects)
+-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
++    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+   else
+     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+ #else
+diff --git a/libs/platform/http_request.cpp b/libs/platform/http_request.cpp
+index b4ee2be2ee..9093f49636 100644
+--- a/libs/platform/http_request.cpp
++++ b/libs/platform/http_request.cpp
+@@ -90,6 +90,8 @@ class FileHttpRequest : public HttpRequest
+       // of a partial response.
+       client.SetReceivedFileSegment({m_downloadingPath, begRange, endRange - begRange + 1, m_progress.m_bytesTotal});
+       client.LoadHeaders(true);
++      // Global SOS Atlas Kit: GitHub answers a release download with a redirect to its file host.
++      client.SetFollowRedirects(true);
+ 
+       auto alive = m_alive;
+       auto handle = client.RunHttpRequestAsync([this, alive, begRange, endRange](platform::HttpClient::Result result)
 diff --git a/libs/platform/platform_win.cpp b/libs/platform/platform_win.cpp
 index 1ce5c486d9..8ed3402117 100644
 --- a/libs/platform/platform_win.cpp
@@ -281,6 +362,95 @@ index 1ce5c486d9..8ed3402117 100644
    char pathBuf[MAX_PATH] = {};
    if (FAILED(::SHGetFolderPathA(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, pathBuf)))
      return false;
+diff --git a/libs/storage/http_map_files_downloader.cpp b/libs/storage/http_map_files_downloader.cpp
+index 44b47d7164..b5fc365bcb 100644
+--- a/libs/storage/http_map_files_downloader.cpp
++++ b/libs/storage/http_map_files_downloader.cpp
+@@ -67,7 +67,9 @@ void HttpMapFilesDownloader::Download()
+     m_request.reset(downloader::HttpRequest::GetFile(
+         urls, path, size, std::bind(&HttpMapFilesDownloader::OnMapFileDownloaded, this, queuedCountry, _1),
+         std::bind(&HttpMapFilesDownloader::OnMapFileDownloadingProgress, this, queuedCountry, _1),
+-        false /* doCleanOnCancel */));
++        false /* doCleanOnCancel */,
++        // Global SOS Atlas Kit: every chunk is a request to GitHub plus a redirect, so use large ones.
++        8 * 1024 * 1024 /* chunkSize */));
+   }
+   else
+   {
+diff --git a/libs/storage/queued_country.cpp b/libs/storage/queued_country.cpp
+index 8bf6f5a329..21d6ed646a 100644
+--- a/libs/storage/queued_country.cpp
++++ b/libs/storage/queued_country.cpp
+@@ -1,5 +1,6 @@
+ #include "storage/queued_country.hpp"
+ 
++#include "platform/atlas_release.hpp"
+ #include "platform/downloader_utils.hpp"
+ #include "platform/local_country_file_utils.hpp"
+ 
+@@ -53,6 +54,10 @@ std::string QueuedCountry::GetRelativeUrl() const
+   if (m_fileType == MapFileType::Terrain)
+     return downloader::GetTerrainDownloadUrl(m_currentDataVersion, fileName);
+ 
++  // Global SOS Atlas Kit: map files are assets of the kit's releases.
++  if (m_fileType == MapFileType::Map)
++    return platform::AtlasReleasePath(fileName, m_currentDataVersion);
++
+   uint64_t diffVersion = 0;
+   if (m_fileType == MapFileType::Diff)
+     CHECK(m_diffsDataSource->VersionFor(m_countryId, diffVersion), ());
+diff --git a/libs/storage/storage.cpp b/libs/storage/storage.cpp
+index d22fbdd701..5e5868184a 100644
+--- a/libs/storage/storage.cpp
++++ b/libs/storage/storage.cpp
+@@ -169,24 +169,8 @@ Storage::Storage(std::string const & pathToCountriesFile /* = COUNTRIES_FILE */,
+   SetLocale(languages::GetCurrentTwine());
+   LoadCountriesFile(pathToCountriesFile);
+ 
+-  // The terrain blocks grid ships next to the countries file; the terrain features
+-  // simply stay off without it (e.g. minimal test bundles).
+-  try
+-  {
+-    std::string content;
+-    GetPlatform().GetReader(TERRAIN_GRID_FILE)->ReadAsString(content);
+-    m_terrainGrid.Parse(content);
+-    // Both files ship with the app. The blocks are versioned independently of the maps, but the
+-    // grid's region coverage is recomputed from the borders of the shipped countries file.
+-    ASSERT(base::AllOf(m_terrainGrid.GetCoverage(), [this](auto const & entry) { return IsLeaf(entry.first); }), ());
+-    m_downloader->SetTerrainDataVersion(m_terrainGrid.GetVersion());
+-    LOG(LINFO, ("Terrain grid:", m_terrainGrid.GetBlocksCount(), "blocks,", m_terrainGrid.GetCoverage().size(),
+-                "regions, version", m_terrainGrid.GetVersion()));
+-  }
+-  catch (FileAbsentException const & ex)
+-  {
+-    LOG(LWARNING, ("Terrain grid is not available:", ex.Msg()));
+-  }
++  // Global SOS Atlas Kit: the terrain grid is not loaded. Its files are not in the kit's
++  // releases, and without the grid the terrain downloads stay off.
+ 
+   m_downloader->SetDataVersion(m_currentVersion);
+ 
+diff --git a/private.h b/private.h
+index 5458b70f58..8eaad6ee56 100644
+--- a/private.h
++++ b/private.h
+@@ -7,11 +7,13 @@
+ #define OSM_OAUTH2_REDIRECT_URI "om://oauth2/osm/callback"
+ #define OSM_OAUTH2_SCOPE "read_prefs write_api write_notes"
+ #define MWM_GEOLOCATION_SERVER ""
+-#define METASERVER_URL "https://meta.omaps.app/maps"
++// Global SOS Atlas Kit: map files come from the kit's own GitHub releases only.
++#define METASERVER_URL ""
+ #define DIFF_LIST_URL ""
++// Listed twice: two requests at a time, and one failed request does not end the download.
+ #define DEFAULT_URLS_JSON \
+-  R"({"servers":["https://cdn-nl1.organicmaps.app/","https://cdn-uk1.organicmaps.app/","https://cdn.organicmaps.app/"],"terrainServers":["https://cdn-nl1.organicmaps.app/","https://cdn-uk1.organicmaps.app/","https://cdn.organicmaps.app/"]})"
+-#define DEFAULT_CONNECTION_CHECK_IP "162.55.100.169"  // For now the IP of cdn.organicmaps.app
++  R"({"servers":["https://github.com/finddme/global-sos-atlas-kit/","https://github.com/finddme/global-sos-atlas-kit/"],"terrainServers":[]})"
++#define DEFAULT_CONNECTION_CHECK_IP "127.0.0.1"
+ #define TRAFFIC_DATA_BASE_URL ""
+ #define USER_BINDING_PKCS12 ""
+ #define USER_BINDING_PKCS12_PASSWORD ""
 diff --git a/qt/CMakeLists.txt b/qt/CMakeLists.txt
 index ae3cedbfc0..0a39475afb 100644
 --- a/qt/CMakeLists.txt
@@ -563,6 +733,72 @@ index 0000000000..6309c663e3
 +  else if (m_atlasSteps->count() == 0) m_atlasSteps->addItems(steps);
 +}
 +} // namespace qt
+diff --git a/qt/atlas_release_tests.cpp b/qt/atlas_release_tests.cpp
+new file mode 100644
+index 0000000000..f825f508d7
+--- /dev/null
++++ b/qt/atlas_release_tests.cpp
+@@ -0,0 +1,60 @@
++// Global SOS Atlas Kit modification, 2026-12-11. Apache-2.0.
++// Standalone: g++ -std=c++23 -I libs qt/atlas_release_tests.cpp
++#include "platform/atlas_release.hpp"
++
++#include <cstdio>
++#include <string>
++
++using namespace platform;
++
++static int failures = 0;
++
++static void Check(bool ok, std::string const & what)
++{
++  if (ok)
++    return;
++  ++failures;
++  std::printf("FAIL %s\n", what.c_str());
++}
++
++int main()
++{
++  auto const path = [](char const * file, char const * want)
++  { Check(AtlasReleasePath(file, 261110) == want, std::string(file) + " -> " + AtlasReleasePath(file, 261110)); };
++  path("South Korea_South.mwm", "releases/download/maps-261110-b/South.Korea_South.mwm");
++  path("Andorra.mwm", "releases/download/maps-261110-a/Andorra.mwm");
++  path("Mexico_North.mwm", "releases/download/maps-261110-a/Mexico_North.mwm");
++  path("mexico_north.mwm", "releases/download/maps-261110-a/mexico_north.mwm");
++  path("Namibia.mwm", "releases/download/maps-261110-b/Namibia.mwm");
++  path("Canada_Nova Scotia_Halifax.mwm", "releases/download/maps-261110-a/Canada_Nova.Scotia_Halifax.mwm");
++
++  std::string const repo = "https://github.com/finddme/global-sos-atlas-kit/";
++  for (auto const * file : {"Andorra.mwm", "South Korea_South.mwm", "Bosnia and Herzegovina.mwm", "Timor-Leste.mwm"})
++    Check(AtlasRequestAllowed(repo + AtlasReleasePath(file, 261110)), file);
++
++  std::string const rel = repo + "releases/download/";
++  for (auto const & bad :
++       {std::string("http://github.com/finddme/global-sos-atlas-kit/releases/download/maps-261110-a/Andorra.mwm"),
++        std::string("https://github.com/finddme/other/releases/download/maps-261110-a/Andorra.mwm"),
++        repo + "archive/main.zip", std::string("https://github.com.evil.example/x"),
++        std::string("https://x@github.com/finddme/global-sos-atlas-kit/releases/download/maps-261110-a/Andorra.mwm"),
++        rel + "maps-261110-c/Andorra.mwm", rel + "maps-261110-a/../x.mwm", rel + "maps-261110-a/..mwm",
++        rel + "maps-261110-a/a/Andorra.mwm", rel + "maps-261110-a/%2e%2e.mwm", rel + "maps-261110-a/Andorra.zip",
++        rel + "maps-261110-a/Andorra.mwm?x=y", rel + "maps-261110-a/Andorra.mwm#x", rel + "maps-261110-a/.mwm",
++        rel + "maps--a/Andorra.mwm", rel + "maps-x-a/Andorra.mwm", rel + "v0.1.0/Andorra.mwm",
++        std::string("https://cdn.organicmaps.app/maps/261110/Andorra.mwm"),
++        std::string("https://meta.omaps.app/maps"), std::string("https://www.openstreetmap.org/"), std::string()})
++    Check(!AtlasRequestAllowed(bad), "must be refused: " + bad);
++
++  for (auto const * good : {"https://release-assets.githubusercontent.com/github-production-release-asset/1/x?sig=y%2F",
++                            "https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/x?a=b&c=d"})
++    Check(AtlasRedirectAllowed(good), good);
++  for (auto const * bad :
++       {"http://release-assets.githubusercontent.com/x", "https://objects.githubusercontent.com.evil.example/x",
++        "https://objects.githubusercontent.com@evil.example/x", "https://objects.githubusercontent.com:8443/x",
++        "https://raw.githubusercontent.com/x", "https://github.com/login", "https://cdn.organicmaps.app/x", ""})
++    Check(!AtlasRedirectAllowed(bad), std::string("redirect must be refused: ") + bad);
++
++  std::printf(failures ? "%d failure(s)\n" : "atlas-release-tests: OK\n", failures);
++  return failures != 0;
++}
 diff --git a/qt/bookmark_dialog.cpp b/qt/bookmark_dialog.cpp
 index 13a148d04c..49f3331627 100644
 --- a/qt/bookmark_dialog.cpp
@@ -727,7 +963,7 @@ index 499cb5bd19..076e93dcba 100644
  
    LOG(LINFO, ("Organic Maps", platform.Version(), "built with QT:", QT_VERSION_STR, "runtime QT:", qVersion(),
 diff --git a/qt/mainwindow.cpp b/qt/mainwindow.cpp
-index e027743149..124f09cfe3 100644
+index e027743149..b3be069d77 100644
 --- a/qt/mainwindow.cpp
 +++ b/qt/mainwindow.cpp
 @@ -1,4 +1,6 @@
@@ -737,15 +973,7 @@ index e027743149..124f09cfe3 100644
  #include "qt/about.hpp"
  #include "qt/bookmark_dialog.hpp"
  #include "qt/draw_widget.hpp"
-@@ -18,6 +20,7 @@
- #include "map/framework.hpp"
- #include "map/place_page_info.hpp"
- 
-+#include "platform/atlas_offline.hpp"
- #include "platform/platform.hpp"
- #include "platform/settings.hpp"
- 
-@@ -168,6 +171,10 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
+@@ -168,14 +170,17 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
    }
  #endif
  
@@ -756,17 +984,17 @@ index e027743149..124f09cfe3 100644
    // Always show on full screen.
    showMaximized();
  
-@@ -176,6 +183,9 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
-   bool bShow = true;
-   std::string const showWelcome = "ShowWelcome";
-   settings::TryGet(showWelcome, bShow);
-+  // Offline kit: the welcome dialog only leads to the map downloader.
-+  if (platform::AtlasOffline())
-+    bShow = false;
+ #ifndef NO_DOWNLOADER
+   // Show intro dialog if necessary
+-  bool bShow = true;
+-  std::string const showWelcome = "ShowWelcome";
+-  settings::TryGet(showWelcome, bShow);
++  // Global SOS Atlas Kit: never, it only leads to the map downloader.
++  bool const bShow = false;
  
    if (bShow)
    {
-@@ -205,7 +215,6 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
+@@ -205,7 +210,6 @@ MainWindow::MainWindow(Framework & framework, std::unique_ptr<ScreenshotParams>
  
    m_pDrawWidget->UpdateAfterSettingsChanged();
  
@@ -774,15 +1002,29 @@ index e027743149..124f09cfe3 100644
  }
  
  #if defined(OMIM_OS_WINDOWS)
-@@ -248,7 +257,8 @@ void MainWindow::CreateNavigationBar()
+@@ -248,7 +252,13 @@ void MainWindow::CreateNavigationBar()
  {
    QToolBar * pToolBar = new QToolBar(Tr("prefs_group_route"), this);
    pToolBar->setOrientation(Qt::Vertical);
 -  pToolBar->setIconSize(QSize(32, 32));
 +  pToolBar->setIconSize(QSize(24, 24));
 +  pToolBar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
++#ifndef NO_DOWNLOADER
++  // Global SOS Atlas Kit: first, so that it is on screen on small displays.
++  pToolBar->addAction(QIcon(":/navig64/download.png"), Tr("download_maps"), this, SLOT(ShowUpdateDialog()));
++  pToolBar->addSeparator();
++#endif  // NO_DOWNLOADER
    {
      m_pDrawWidget->BindHotkeys(*this);
+ 
+@@ -299,7 +309,7 @@ void MainWindow::CreateNavigationBar()
+ 
+     pToolBar->addSeparator();
+ 
+-    pToolBar->addAction(QIcon(":/navig64/bookmark.png"), Tr("bookmarks_mouse_shortcuts_tooltip"), this,
++    pToolBar->addAction(QIcon(":/navig64/bookmark.png"), Tr("bookmarks_and_tracks"), this,
+                         SLOT(OnBookmarksAction()));
+     pToolBar->addSeparator();
  
 @@ -322,6 +332,7 @@ void MainWindow::CreateNavigationBar()
      QAction * act =
@@ -792,7 +1034,16 @@ index e027743149..124f09cfe3 100644
      pToolBar->addAction(QIcon(":/navig64/clear-route.png"), Tr("clear_route"), this, SLOT(OnClearRoute()));
      pToolBar->addAction(QIcon(":/navig64/settings-routing.png"), Tr("routing_settings"), this,
                          SLOT(OnRoutingSettings()));
-@@ -352,7 +363,8 @@ void MainWindow::CreateNavigationBar()
+@@ -333,6 +344,8 @@ void MainWindow::CreateNavigationBar()
+     m_pCreateFeatureAction->setCheckable(true);
+     m_pCreateFeatureAction->setToolTip(Tr("create_feature_tooltip"));
+     m_pCreateFeatureAction->setShortcut(QKeySequence::New);
++    // Global SOS Atlas Kit: map editing needs an OpenStreetMap account and a connection.
++    m_pCreateFeatureAction->setVisible(false);
+ 
+     pToolBar->addSeparator();
+ 
+@@ -352,7 +365,8 @@ void MainWindow::CreateNavigationBar()
  
      toolBtn = m_selection->create();
      toolBtn->setToolTip(Tr("selection_mode_mouse_tooltip"));
@@ -802,36 +1053,19 @@ index e027743149..124f09cfe3 100644
  
      pToolBar->addAction(QIcon(":/navig64/clear.png"), Tr("clear"), this, SLOT(OnClearSelection()));
  
-@@ -425,8 +437,11 @@ void MainWindow::CreateNavigationBar()
+@@ -424,11 +438,6 @@ void MainWindow::CreateNavigationBar()
+   pToolBar->addSeparator();
    qt::common::ScaleSlider::Embed(Qt::Vertical, *pToolBar, *m_pDrawWidget);
  
- #ifndef NO_DOWNLOADER
+-#ifndef NO_DOWNLOADER
 -  pToolBar->addSeparator();
 -  pToolBar->addAction(QIcon(":/navig64/download.png"), Tr("download_maps"), this, SLOT(ShowUpdateDialog()));
-+  if (!platform::AtlasOffline())
-+  {
-+    pToolBar->addSeparator();
-+    pToolBar->addAction(QIcon(":/navig64/download.png"), Tr("download_maps"), this, SLOT(ShowUpdateDialog()));
-+  }
- #endif  // NO_DOWNLOADER
- 
+-#endif  // NO_DOWNLOADER
+-
    if (m_screenshotMode)
-@@ -478,6 +493,14 @@ void MainWindow::CreateCountryStatusControls()
-     auto const status = attrs.m_status;
-     auto const countryName = QString::fromStdString(storage.GetNodeLocalName(countryId));
+     pToolBar->setVisible(false);
  
-+    if (platform::AtlasOffline())
-+    {
-+      // No download or retry buttons: the kit ships its maps and never downloads.
-+      m_downloadingStatusLabel->setText(tr("%1: this map is not included in the offline kit.").arg(countryName));
-+      m_downloadingStatusLabel->setVisible(true);
-+      return;
-+    }
-+
-     if (status == storage::NodeStatus::NotDownloaded)
-     {
-       m_downloadButton->setVisible(true);
-@@ -536,6 +559,9 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
+@@ -536,6 +545,9 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
  {
    ASSERT_NOT_EQUAL(errorCode, location::ENoError, ());
    LOG(LWARNING, ("Location error:", errorCode));
@@ -841,7 +1075,7 @@ index e027743149..124f09cfe3 100644
  
    // Keep "My position" enabled so the user can retry after fixing the cause.
    if (m_pDrawWidget != nullptr)
-@@ -544,6 +570,10 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
+@@ -544,6 +556,10 @@ void MainWindow::OnLocationError(location::TLocationError errorCode)
  
  void MainWindow::OnLocationUpdated(location::GpsInfo const & info)
  {
@@ -852,7 +1086,7 @@ index e027743149..124f09cfe3 100644
    m_pDrawWidget->GetFramework().OnLocationUpdate(info);
  }
  
-@@ -802,12 +832,14 @@ void MainWindow::CreateSearchBarAndPanel()
+@@ -802,12 +818,14 @@ void MainWindow::CreateSearchBarAndPanel()
  {
    CreatePanelImpl(kSearchDock, Qt::RightDockWidgetArea, Tr("search"), QKeySequence(), nullptr);
  
@@ -868,7 +1102,7 @@ index e027743149..124f09cfe3 100644
  
    // Deactivate map selection whenever the panel is hidden (X button on dock, action button, etc.).
    connect(m_Docks[kPlacePageDock], &QDockWidget::visibilityChanged, this, [this](bool visible)
-@@ -838,11 +870,25 @@ void MainWindow::ShowPlacePage(place_page::Info const & info)
+@@ -838,11 +856,25 @@ void MainWindow::ShowPlacePage(place_page::Info const & info)
    dock->setWidget(widget);
    dock->show();
    dock->raise();
@@ -895,6 +1129,23 @@ index e027743149..124f09cfe3 100644
  }
  
  void MainWindow::CreatePanelImpl(size_t i, Qt::DockWidgetArea area, QString const & name, QKeySequence const & hotkey,
+@@ -874,12 +906,14 @@ void MainWindow::closeEvent(QCloseEvent * e)
+ 
+ void MainWindow::OnDownloadClicked()
+ {
+-  GetFramework().GetStorage().DownloadNode(m_lastCountry);
++  if (EnoughSpaceForMap(this, m_lastCountry, GetFramework().GetStorage()))
++    GetFramework().GetStorage().DownloadNode(m_lastCountry);
+ }
+ 
+ void MainWindow::OnRetryDownloadClicked()
+ {
+-  GetFramework().GetStorage().RetryDownloadNode(m_lastCountry);
++  if (EnoughSpaceForMap(this, m_lastCountry, GetFramework().GetStorage()))
++    GetFramework().GetStorage().RetryDownloadNode(m_lastCountry);
+ }
+ 
+ void MainWindow::SetLayerEnabled(LayerType type, bool enable)
 diff --git a/qt/mainwindow.hpp b/qt/mainwindow.hpp
 index d879a0645d..ee6d979d6b 100644
 --- a/qt/mainwindow.hpp
@@ -1251,3 +1502,139 @@ index 9ea47c4fcb..a02ac6d563 100644
    QPushButton * m_pClearButton;
    QTimer * m_pAnimationTimer;
    QCheckBox * m_isCategory;
+diff --git a/qt/update_dialog.cpp b/qt/update_dialog.cpp
+index c4b9d5bac7..2d2b224318 100644
+--- a/qt/update_dialog.cpp
++++ b/qt/update_dialog.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "storage/downloader_search_params.hpp"
+ #include "storage/storage_defines.hpp"
++#include "storage/storage_helpers.hpp"
+ 
+ #include "platform/downloader_defines.hpp"
+ 
+@@ -64,6 +65,16 @@ bool DeleteNotUploadedEditsConfirmation()
+ 
+ namespace qt
+ {
++// Global SOS Atlas Kit: say so before a download that cannot fit.
++bool EnoughSpaceForMap(QWidget * parent, CountryId const & id, Storage const & storage)
++{
++  if (IsEnoughSpaceForDownload(id, storage))
++    return true;
++  QMessageBox::warning(parent, "Organic Maps",
++                       QObject::tr("Not enough free space on the drive that holds the kit. Free some space and try again."));
++  return false;
++}
++
+ UpdateDialog::UpdateDialog(QWidget * parent, Framework & framework, QLocale const & dataSizeLocale)
+   : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint)
+   , m_framework(framework)
+@@ -84,6 +95,7 @@ UpdateDialog::UpdateDialog(QWidget * parent, Framework & framework, QLocale cons
+   m_tree->setHeaderLabels(columnLabels);
+ 
+   m_tree->setColumnHidden(KColumnIndexPositionInRanking, true);
++  m_tree->setColumnHidden(KColumnIndexMatchedBy, true);
+ 
+   m_tree->header()->setSectionResizeMode(KColumnIndexCountry, QHeaderView::ResizeToContents);
+   m_tree->header()->setSectionResizeMode(KColumnIndexStatus, QHeaderView::ResizeToContents);
+@@ -97,25 +109,25 @@ UpdateDialog::UpdateDialog(QWidget * parent, Framework & framework, QLocale cons
+   horizontalLayout->addStretch();
+   horizontalLayout->addWidget(closeButton);
+ 
+-  QLabel * localeLabel = new QLabel(Tr("locale_label"));
+-  QLineEdit * localeEdit = new QLineEdit(this);
+-  localeEdit->setText(m_locale.c_str());
+-  connect(localeEdit, &QLineEdit::textChanged, this, &UpdateDialog::OnLocaleTextChanged);
+-
+   QLabel * queryLabel = new QLabel(Tr("search_query_label"));
+   QLineEdit * queryEdit = new QLineEdit(this);
+   connect(queryEdit, &QLineEdit::textChanged, this, &UpdateDialog::OnQueryTextChanged);
+ 
+   QGridLayout * inputLayout = new QGridLayout();
+   // widget, row, column
+-  inputLayout->addWidget(localeLabel, 0, 0);
+-  inputLayout->addWidget(localeEdit, 0, 1);
+   inputLayout->addWidget(queryLabel, 1, 0);
+   inputLayout->addWidget(queryEdit, 1, 1);
+ 
+   QVBoxLayout * verticalLayout = new QVBoxLayout();
+   verticalLayout->addLayout(inputLayout);
+   verticalLayout->addWidget(m_tree);
++  auto * source = new QLabel(tr("Needs an internet connection. Files come from this project's GitHub releases.") +
++                                 "<br>Map data © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> and "
++                                 "<a href=\"https://organicmaps.app\">Organic Maps</a>",
++                             this);
++  source->setOpenExternalLinks(true);
++  source->setWordWrap(true);
++  verticalLayout->addWidget(source);
+   verticalLayout->addLayout(horizontalLayout);
+   setLayout(verticalLayout);
+ 
+@@ -147,6 +159,10 @@ void UpdateDialog::OnItemClick(QTreeWidgetItem * item, int column)
+   CountriesVec children;
+   st.GetChildren(countryId, children);
+ 
++  // Global SOS Atlas Kit: a click on the root would fetch or delete every map of the world.
++  if (countryId == st.GetRootId())
++    return;
++
+   // For group process only click on the column #.
+   if (!children.empty() && column != KColumnIndexStatus)
+     return;
+@@ -202,7 +218,10 @@ void UpdateDialog::OnItemClick(QTreeWidgetItem * item, int column)
+ 
+   case NodeStatus::NotDownloaded:
+   case NodeStatus::Error:
+-  case NodeStatus::Partly: st.DownloadNode(countryId); break;
++  case NodeStatus::Partly:
++    if (EnoughSpaceForMap(this, countryId, st))
++      st.DownloadNode(countryId);
++    break;
+ 
+   case NodeStatus::InQueue:
+   case NodeStatus::Downloading: st.CancelDownloadNode(countryId); break;
+@@ -396,11 +415,16 @@ void UpdateDialog::UpdateRowWithCountryInfo(QTreeWidgetItem * item, CountryId co
+     break;
+ 
+   case NodeStatus::OnDisk:
+-  case NodeStatus::Partly:
+     statusString = Tr("installed_click_to_delete");
+     rowColor = COLOR_ONDISK;
+     break;
+ 
++  // Global SOS Atlas Kit: a click downloads the rest (see OnItemClick), it deletes nothing.
++  case NodeStatus::Partly:
++    statusString = tr("Partly installed (click to download the rest)");
++    rowColor = COLOR_ONDISK;
++    break;
++
+   case NodeStatus::OnDiskOutOfDate:
+     statusString = Tr("out_of_date_click_to_update_or_delete");
+     rowColor = COLOR_OUTOFDATE;
+@@ -429,7 +453,9 @@ void UpdateDialog::UpdateRowWithCountryInfo(QTreeWidgetItem * item, CountryId co
+   default: ASSERT(false, ("We shouldn't be here")); break;
+   }
+ 
+-  if (!statusString.isEmpty())
++  if (countryId == st.GetRootId())
++    item->setText(KColumnIndexStatus, tr("Pick a country or region below"));
++  else if (!statusString.isEmpty())
+     item->setText(KColumnIndexStatus, statusString);
+ 
+   if (size.second > 0)
+diff --git a/qt/update_dialog.hpp b/qt/update_dialog.hpp
+index 623175832c..ba8896034e 100644
+--- a/qt/update_dialog.hpp
++++ b/qt/update_dialog.hpp
+@@ -24,6 +24,9 @@ class Framework;
+ 
+ namespace qt
+ {
++/// Tells the user and returns false when the map does not fit on the drive.
++bool EnoughSpaceForMap(QWidget * parent, storage::CountryId const & id, storage::Storage const & storage);
++
+ class UpdateDialog : public QDialog
+ {
+   Q_OBJECT

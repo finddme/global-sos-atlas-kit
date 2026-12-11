@@ -230,8 +230,8 @@ fn windows_command(root: &Path, dir: &Path) -> Result<(Command, PathBuf), Error>
         "SOS_ATLAS_SETTINGS_DIR",
         crate::layout::plain(state.join("settings")),
     )
-    // No network at all: downloads, update checks and uploads are refused inside
-    // the viewer and the download UI is hidden (patch: libs/platform/atlas_offline.hpp).
+    // Read by viewers built before the global patch, which then refuse all network use.
+    // The global patch itself only ever fetches this project's map files.
     .env("SOS_ATLAS_OFFLINE", "1")
     .stdin(Stdio::null())
     .stdout(output.try_clone()?)

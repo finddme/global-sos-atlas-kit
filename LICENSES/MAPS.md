@@ -26,7 +26,7 @@ The map data carries its own sources: OpenStreetMap (ODbL), Wikipedia text (CC B
 
 ## Use
 
-- The viewer runs in offline mode and makes no internet requests. (Country installation, planned next, will allow downloads from this project's own release files only.)
+- The viewer works without internet. The only thing it can fetch is a map file the user chooses, from this project's GitHub releases (`github.com`, and GitHub's file hosts `release-assets.githubusercontent.com` and `objects.githubusercontent.com`). The files there are unmodified copies of Organic Maps map files. Every other request is refused.
 - Location comes from the operating system's location service; map files alone do not provide GPS.
 
 ## Linux build (development only)

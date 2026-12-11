@@ -23,4 +23,6 @@ cmake -S "$source_dir" -B "$build_dir" -GNinja -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$build_dir" --target desktop -j"${SOS_BUILD_JOBS:-2}"
 g++ -std=c++23 "$source_dir/qt/atlas_location_tests.cpp" -o "$build_dir/atlas-location-tests"
 "$build_dir/atlas-location-tests"
+g++ -std=c++23 -I "$source_dir/libs" "$source_dir/qt/atlas_release_tests.cpp" -o "$build_dir/atlas-release-tests"
+"$build_dir/atlas-release-tests"
 echo "Built: $build_dir/OMaps (check the window yourself before using it)"
