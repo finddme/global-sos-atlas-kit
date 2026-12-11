@@ -1087,7 +1087,7 @@ index fcba6ad092..28f7b78ea4 100644
      <qresource prefix="/navig64">
          <file>search.png</file>
 diff --git a/qt/search_panel.cpp b/qt/search_panel.cpp
-index 50843d6708..adb1bfd936 100644
+index 50843d6708..a1f3ebf5c1 100644
 --- a/qt/search_panel.cpp
 +++ b/qt/search_panel.cpp
 @@ -1,15 +1,21 @@
@@ -1116,7 +1116,7 @@ index 50843d6708..adb1bfd936 100644
    , m_timestamp(0)
  {
    m_pEditor = new QLineEdit(this);
-+  m_pEditor->setPlaceholderText(tr("Place or address (e.g. Seoul Station)"));
++  m_pEditor->setPlaceholderText(tr("Place or address (e.g. Central Station)"));
 +  m_pEditor->setClearButtonEnabled(true);
 +  m_pEditor->setObjectName("atlasPlaceSearch");
    connect(m_pEditor, &QLineEdit::textChanged, this, &SearchPanel::OnSearchTextChanged);
