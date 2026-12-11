@@ -282,10 +282,10 @@ index 1ce5c486d9..8ed3402117 100644
    if (FAILED(::SHGetFolderPathA(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, pathBuf)))
      return false;
 diff --git a/qt/CMakeLists.txt b/qt/CMakeLists.txt
-index ae3cedbfc0..b378dfda3c 100644
+index ae3cedbfc0..0a39475afb 100644
 --- a/qt/CMakeLists.txt
 +++ b/qt/CMakeLists.txt
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,10 @@
 +# Modified by Global SOS Atlas Kit, 2026-11-14. Original Apache-2.0 license retained.
  project(desktop)
  
@@ -293,11 +293,10 @@ index ae3cedbfc0..b378dfda3c 100644
  
  set(SRC
 +  atlas_navigation.cpp
-+  atlas_ui.hpp
    about.cpp
    about.hpp
    bookmark_dialog.cpp
-@@ -197,6 +200,11 @@ if (PLATFORM_WIN)
+@@ -197,6 +199,11 @@ if (PLATFORM_WIN)
    if (NOT OMIM_WINDOWS_DISTRIBUTION STREQUAL "development")
      set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE ON)
    endif()

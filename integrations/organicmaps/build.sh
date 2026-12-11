@@ -18,7 +18,6 @@ elif ! git -C "$source_dir" apply --reverse --check "$patch_dir/global-2026.11.p
   echo 'Patch does not match the checkout' >&2
   exit 1
 fi
-(cd "$source_dir" && bash configure.sh)
 cmake -S "$source_dir" -B "$build_dir" -GNinja -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TESTING=OFF -DCMAKE_UNITY_BUILD_BATCH_SIZE=8
 cmake --build "$build_dir" --target desktop -j"${SOS_BUILD_JOBS:-2}"
