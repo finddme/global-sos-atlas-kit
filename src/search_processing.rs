@@ -81,19 +81,9 @@ pub fn excerpt(doc: &Value, queries: &[String], question: &str, target: usize) -
     }
     out.join("\n\n")
 }
+/// Search terms of a text (English words, common words left out).
 fn terms(s: &str) -> Vec<String> {
-    let s: String = s
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    let mut out = vec![];
-    for t in s.split_whitespace().filter(|t| t.chars().count() >= 2) {
-        if !out.iter().any(|x| x == t) {
-            out.push(t.to_string());
-        }
-    }
-    out
+    crate::text::query_terms(s)
 }
 pub struct SearchResult {
     pub queries: Vec<String>,
@@ -166,39 +156,50 @@ where
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn queries_split_into_english_terms() {
+        let t = terms("boil water. Boiling water, wounds");
+        assert_eq!(t, vec!["boil", "water", "wound"]);
+    }
+
     use super::*;
     #[test]
     fn long_safety_paragraph_not_replaced_with_heading() {
         let paragraph = format!(
-            "{} 화학 경보에서 실내 대피 지시를 받으면 외부로 나가지 않습니다.",
-            "상황 확인. ".repeat(40)
+            "{} If you are told to shelter indoors during a chemical alert, do not go outside.",
+            "Check. ".repeat(40)
         );
-        let body = format!("## 경보\n\n{paragraph}\n\n## 기타\n\n짧은 문장.");
-        let v = excerpt(&json!({"body":body}), &["경보".into()], "대피 지시", 260);
+        let body = format!("## Alert\n\n{paragraph}\n\n## Other\n\nShort line.");
+        let v = excerpt(
+            &json!({"body":body}),
+            &["alert".into()],
+            "shelter indoors",
+            260,
+        );
         assert!(v.contains(&paragraph));
-        assert!(v.contains("나가지 않습니다."));
+        assert!(v.contains("do not go outside."));
     }
     #[test]
     fn question_keeps_specific_condition() {
-        let body="## 식수\n\n정전에는 물을 얼려 둡니다.\n\n## 건물 급수\n\n생활급수 펌프는 전원 공급을 확인해야 합니다. 발전기가 있다고 자동으로 운전되는 것은 아닙니다.";
+        let body="## Drinking supplies\n\nIn a power cut, freeze bottles in advance.\n\n## Building pumps\n\nA booster pump needs electricity. Having a generator does not mean the pump runs by itself.";
         let v = excerpt(
             &json!({"body":body}),
-            &["정전".into()],
-            "생활급수 펌프 발전기",
+            &["power cut".into()],
+            "booster pump generator",
             30,
         );
-        assert!(v.contains("자동으로 운전되는 것은 아닙니다."));
-        assert!(!v.contains("얼려"));
+        assert!(v.contains("does not mean the pump runs by itself."));
+        assert!(!v.contains("freeze"));
     }
     #[test]
     fn headings_alone_are_not_evidence() {
-        assert!(excerpt(&json!({"body":"## 경보\n\n### 대피"}), &[], "", 260).is_empty());
+        assert!(excerpt(&json!({"body":"## Alert\n\n### Evacuate"}), &[], "", 260).is_empty());
     }
     #[test]
     fn oversized_block_is_explicit() {
-        let doc = json!({"id":"long","title":"긴 자료","body":"가".repeat(5000)});
+        let doc = json!({"id":"long","title":"Long document","body":"a".repeat(5000)});
         assert!(excerpt(&doc, &[], "", 260).is_empty());
-        let result = search(r#"{"queries":["긴 자료"]}"#, "", |_| {
+        let result = search(r#"{"queries":["long document"]}"#, "", |_| {
             Ok(vec![doc.clone()])
         })
         .unwrap();
@@ -206,7 +207,7 @@ mod tests {
     }
     #[test]
     fn bounded_retries_preserve_long_initial_queries() {
-        let raw = r#"{"queries":["화학물질 경보 지하","ORS 봉지 물 양","경보 해제 기준"]}"#;
+        let raw = r#"{"queries":["chemical alert basement","ORS sachet water amount","alert all clear"]}"#;
         let mut seen = vec![];
         let r = search(raw, "", |q| {
             seen.push(q.to_string());
@@ -215,7 +216,11 @@ mod tests {
         .unwrap();
         assert_eq!(
             &seen[..3],
-            &["화학물질 경보 지하", "ORS 봉지 물 양", "경보 해제 기준"]
+            &[
+                "chemical alert basement",
+                "ORS sachet water amount",
+                "alert all clear"
+            ]
         );
         assert!(seen.len() <= 9);
         assert_eq!(r.queries.len(), 3);

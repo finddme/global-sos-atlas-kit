@@ -46,6 +46,7 @@ mod map_files;
 mod maps;
 mod search_processing;
 mod status;
+mod text;
 mod topic_hints;
 const URI_ESC: &percent_encoding::AsciiSet = &CONTROLS.add(b' ').add(b'%').add(b'#').add(b'?');
 const CATS: [&str; 11] = [
@@ -83,49 +84,6 @@ fn hash(b: &[u8]) -> String {
 fn load(root: &Path) -> Result<(Vec<Doc>, PathBuf), Box<dyn std::error::Error>> {
     library::load_approved(root)
 }
-/// Common words that say nothing about the topic ("what do I do if ...").
-const STOP_WORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could", "do", "does", "for", "from",
-    "get", "has", "have", "how", "i", "if", "in", "is", "it", "its", "me", "my", "of", "on", "or",
-    "our", "should", "so", "that", "the", "there", "this", "to", "we", "what", "when", "where",
-    "which", "who", "why", "will", "with", "would", "you", "your",
-];
-/// Lower-case words; apostrophes (straight or curly) are dropped so "doesn't"
-/// is one word however it is typed.
-fn words(s: &str) -> Vec<String> {
-    s.case_fold()
-        .filter(|c| !matches!(c, '\'' | '\u{2019}' | '\u{2018}'))
-        .collect::<String>()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-/// Search terms of a query: common words are left out unless nothing else is
-/// left, and endings are dropped so "wounds" finds "wound".
-fn query_terms(query: &str) -> Vec<String> {
-    let all = words(query);
-    let topical: Vec<String> = all
-        .iter()
-        .filter(|w| !STOP_WORDS.contains(&w.as_str()))
-        .cloned()
-        .collect();
-    let mut terms: Vec<String> = Vec::new();
-    for w in if topical.is_empty() { all } else { topical } {
-        // Word endings are dropped when a stem of 4+ letters is left, so the
-        // term also finds the other forms ("cooking" finds "cook", "cooked"). "-ed" is kept: "contaminated" must not
-        // become "contaminat" and rank soil pages first for "contaminated water".
-        let stem = ["ing", "s"]
-            .iter()
-            .find(|e| w.ends_with(*e) && !w.ends_with("ss") && w.len() >= e.len() + 4)
-            .map(|e| w[..w.len() - e.len()].to_string());
-        let t = stem.unwrap_or(w);
-        if !terms.contains(&t) {
-            terms.push(t);
-        }
-    }
-    terms
-}
 /// Documents for a query, best first. A term matches a word that starts with
 /// it ("bleed" finds "bleeding", "mine" does not find "determine"). Documents
 /// that match more terms come first; among those, terms that few documents use
@@ -133,7 +91,7 @@ fn query_terms(query: &str) -> Vec<String> {
 /// the title counts for more than one in the body. Ties keep library order. An
 /// empty query lists the category in library order.
 fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
-    let terms = query_terms(query);
+    let terms = text::query_terms(query);
     let in_cat = |d: &Doc| cat == "All" || d.categories.iter().any(|c| c == cat);
     if terms.is_empty() {
         return (0..docs.len()).filter(|&i| in_cat(&docs[i])).collect();
@@ -142,8 +100,8 @@ fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
     let found: Vec<Vec<(bool, usize)>> = docs
         .iter()
         .map(|d| {
-            let title = words(&d.title);
-            let body = words(&d.body);
+            let title = text::words(&d.title);
+            let body = text::words(&d.body);
             terms
                 .iter()
                 .map(|t| {

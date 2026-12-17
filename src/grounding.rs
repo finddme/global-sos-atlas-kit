@@ -2,63 +2,9 @@
 //! Passage selection preserves whole paragraphs; it does not certify semantic relevance.
 use serde_json::{json, Value};
 use std::collections::HashSet;
+/// Search terms of a text (English words, common words left out).
 fn terms(s: &str) -> Vec<String> {
-    let cleaned: String = s
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    let mut out = vec![];
-    for word in cleaned.split_whitespace() {
-        let mut word = word.to_string();
-        for suffix in [
-            "에서는",
-            "으로",
-            "에서",
-            "에게",
-            "까지",
-            "보다",
-            "하고",
-            "은",
-            "는",
-            "을",
-            "를",
-            "의",
-            "도",
-            "에",
-        ] {
-            if word.ends_with(suffix) && word.chars().count() > suffix.chars().count() + 1 {
-                word.truncate(word.len() - suffix.len());
-                break;
-            }
-        }
-        if word.chars().count() < 2
-            || [
-                "어떻게",
-                "알려줘",
-                "무엇",
-                "뭐야",
-                "먼저",
-                "경우",
-                "상황",
-                "대처",
-                "대응",
-                "좋아",
-                "하나요",
-                "하는",
-                "대한",
-                "주의할",
-                "있다면",
-            ]
-            .contains(&word.as_str())
-        {
-            continue;
-        }
-        if !out.contains(&word) {
-            out.push(word);
-        }
-    }
-    out
+    crate::text::query_terms(s)
 }
 // Keep a short section's introduction, checklist and exceptions together.
 fn sections(text: &str) -> Vec<(String, String)> {
@@ -208,16 +154,12 @@ pub fn selected_docs(passages: &[Value], ids: &[Value]) -> Vec<Value> {
 /// existing evidence. The same total character budget still applies.
 pub fn complete_context(selected: &mut [Value], documents: &[Value], question: &str) {
     let terms = terms(question);
-    let audience: &[&str] = if ["아기", "영아", "신생아"]
-        .iter()
-        .any(|s| question.contains(s))
-    {
-        &["영아", "신생아", "아기"]
-    } else if ["어린이", "소아", "아이"]
-        .iter()
-        .any(|s| question.contains(s))
-    {
-        &["어린이", "소아", "아이"]
+    let q = crate::text::words(question);
+    let asks = |list: &[&str]| q.iter().any(|w| list.iter().any(|s| w.starts_with(s)));
+    let audience: &[&str] = if asks(&["baby", "babies", "infant", "newborn"]) {
+        &["baby", "babies", "infant", "newborn", "under 1"]
+    } else if asks(&["child", "kid", "toddler"]) {
+        &["child", "kid", "toddler"]
     } else {
         &[]
     };
@@ -236,7 +178,11 @@ pub fn complete_context(selected: &mut [Value], documents: &[Value], question: &
                 .filter(|t| t.chars().count() >= 3 && heading.to_lowercase().contains(t.as_str()))
                 .count()
                 * 12
-                + audience.iter().filter(|t| body.contains(**t)).count() * 6;
+                + audience
+                    .iter()
+                    .filter(|t| body.to_lowercase().contains(**t))
+                    .count()
+                    * 6;
             if score == 0 {
                 continue;
             }
@@ -263,30 +209,39 @@ pub fn complete_context(selected: &mut [Value], documents: &[Value], question: &
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terms_are_english_words() {
+        let t = terms("Doesn\u{2019}t the bleeding stop?");
+        assert!(t.contains(&"doesnt".to_string()), "{t:?}");
+        assert!(t.contains(&"bleed".to_string()), "{t:?}");
+        assert!(t.contains(&"stop".to_string()), "{t:?}");
+        assert!(!t.contains(&"the".to_string()), "{t:?}");
+    }
+
     use super::*;
     #[test]
     fn context_completion_preserves_existing_and_adds_audience_and_named_checklist() {
         let documents = vec![
-            json!({"id":"medicine","body":"## 사용법\n\n기존 행동과 예외를 보존합니다.\n\n## 사용 대상\n\n영아에게는 별도 제품 지침을 확인합니다.\n\n## 인계표\n\n주 지원자와 예비 지원자, 장비 조건을 기록합니다."}),
+            json!({"id":"medicine","body":"## How to use\n\nKeep the actions and exceptions.\n\n## Who can use it\n\nFor infants, check the separate product guidance.\n\n## Handover checklist\n\nRecord the main helper, the backup helper and the equipment."}),
         ];
         let original =
-            json!({"id":"medicine","body":"## 사용법\n\n기존 행동과 예외를 보존합니다."});
+            json!({"id":"medicine","body":"## How to use\n\nKeep the actions and exceptions."});
         let mut selected = vec![original.clone()];
         complete_context(
             &mut selected,
             &documents,
-            "아기에게도 쓸 수 있나요? 인계표도 알려줘",
+            "Can I use it on my baby? Show the handover checklist too",
         );
         let body = selected[0]["body"].as_str().unwrap();
         assert!(body.starts_with(original["body"].as_str().unwrap()));
-        assert!(body.contains("영아에게는 별도 제품 지침"));
-        assert!(body.contains("예비 지원자"));
+        assert!(body.contains("For infants, check the separate product guidance"));
+        assert!(body.contains("backup helper"));
         let mut unrelated = vec![original.clone()];
-        complete_context(&mut unrelated, &documents, "지도 검색");
+        complete_context(&mut unrelated, &documents, "map search");
         assert_eq!(unrelated, vec![original]);
-        let mut full = vec![json!({"id":"medicine","body":"보존".repeat(1649)})];
+        let mut full = vec![json!({"id":"medicine","body":"keep".repeat(1649)})];
         let before = full.clone();
-        complete_context(&mut full, &documents, "인계표");
+        complete_context(&mut full, &documents, "handover checklist");
         assert_eq!(
             full, before,
             "Budget cannot be met by deleting earlier conditions"
