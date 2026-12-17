@@ -38,6 +38,7 @@ mod clipboard;
 mod console_width;
 mod energy_calc;
 mod grounding;
+mod languages;
 mod layout;
 mod library;
 mod map_files;

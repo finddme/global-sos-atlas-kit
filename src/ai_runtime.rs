@@ -889,6 +889,10 @@ struct Client<'a> {
     budget: RefCell<Option<ai_policy::Budget>>,
     diagnostics: PathBuf,
     candidates: RefCell<Vec<Value>>,
+    /// Languages the model writes poorly; their questions get English answers.
+    english_answers: &'a [&'a str],
+    /// The language the current answer is written in.
+    language: RefCell<String>,
 }
 impl Client<'_> {
     fn log(&self, v: Value) {
@@ -1023,7 +1027,8 @@ impl Client<'_> {
             ));
         }
         let started = Instant::now();
-        let result = complete_with_retry(&prompt, schema, count, limit, |request| {
+        let language = self.language.borrow().clone();
+        let result = complete_with_retry(&prompt, schema, count, limit, &language, |request| {
             if let Some(b) = self.budget.borrow_mut().as_mut() {
                 b.reserve(request["n_predict"].as_u64().unwrap_or(0) as usize)?;
             }
@@ -1055,6 +1060,7 @@ fn complete_with_retry<F>(
     schema: Value,
     input_tokens: usize,
     limit: usize,
+    language: &str,
     mut request: F,
 ) -> Result<Value>
 where
@@ -1091,7 +1097,7 @@ where
             payload["reasoning_budget_start_tag"] = json!("<|channel>thought\n");
             payload["reasoning_budget_end_tags"] = json!(["<channel|>"]);
             payload["reasoning_budget_message"] =
-                json!(agent_prompts::ANSWER_BUDGET_MESSAGE.replace("{language}", "English"));
+                json!(agent_prompts::ANSWER_BUDGET_MESSAGE.replace("{language}", language));
         }
         let result = request(payload)?;
         if !ai_policy::completion(&result)? {
@@ -1194,6 +1200,8 @@ fn serve(
         budget: RefCell::new(None),
         diagnostics: diagnostic_path(),
         candidates: RefCell::new(vec![]),
+        english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
+        language: RefCell::new("English".into()),
     };
     client.log(json!({"event":"start","context":4096,"threads":4,"answer_reasoning_budget":ai_policy::ANSWER_THINKING_TOKENS,"engine_sha256":assets.engine.sha256,"model_sha256":assets.model.sha256,"platform":crate::layout::platform(),"available_memory_kib":available_memory(),"memory_check_skipped":memory_check_skipped()}));
     let start = Instant::now();
@@ -1301,13 +1309,38 @@ fn answer(
         agentic_policy::query_schema()["schema"].clone(),
         160,
     );
-    let query = match query_result {
+    let mut query = match query_result {
         Ok(v) => v,
         Err(e) if matches!(e.code, Code::Schema | Code::Length) => ai_policy::fallback_queries(q),
         Err(e) => return Err(e),
     };
+    // The documents are English: a question in another language needs English
+    // keywords. Ask once more if the model wrote them in the question's language.
+    if english_queries(&query).is_empty() {
+        client.stage("query-repair");
+        match client.ask(
+            agent_prompts::QUERY_BASE,
+            &format!("{q}\n\n{}", agent_prompts::QUERY_REPAIR),
+            agentic_policy::query_schema()["schema"].clone(),
+            160,
+        ) {
+            Ok(v) => query = v,
+            Err(e) if matches!(e.code, Code::Schema | Code::Length) => {}
+            Err(e) => return Err(e),
+        }
+    }
     let hints = crate::topic_hints::hints(q);
-    let found = search_processing::search_with_hints(&query.to_string(), q, &hints, |query| {
+    let keywords = english_queries(&query);
+    if keywords.is_empty() && hints.is_empty() {
+        return Err(fail(Code::NoEvidence, agent_prompts::NO_SOURCE));
+    }
+    let (language, english_notice) = crate::languages::answer_language(
+        query["language"].as_str().unwrap_or(""),
+        client.english_answers,
+    );
+    *client.language.borrow_mut() = language.clone();
+    let keywords = json!({ "queries": keywords }).to_string();
+    let found = search_processing::search_with_hints(&keywords, q, &hints, |query| {
         let terms: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
         Ok(corpus
             .iter()
@@ -1382,7 +1415,7 @@ fn answer(
     };
     // Whole mandatory sections stay together. Only optional documents may be
     // removed to meet the measured tokenizer budget; no byte/character slicing.
-    let answer_system = agent_prompts::ANSWER_BASE.replace("{language}", "English");
+    let answer_system = agent_prompts::ANSWER_BASE.replace("{language}", &language);
     let mut answer_input;
     loop {
         answer_input = grounded_input(&selected_owned, q, calculation.as_deref());
@@ -1502,7 +1535,24 @@ fn answer(
         .collect();
     let scope = source_scopes(&usable);
     let arithmetic = calculation.map(|s| format!("\n\n{s}")).unwrap_or_default();
-    Ok(Update{phase:"READY".into(),text:format!("AI 생성 답변 · 원문 대조 필요\n질문: {q}\n\n{scope}{text}{arithmetic}\n\n근거 자료 · 아래 [근거 원문 보기]를 누르면 왼쪽에서 원문을 [1] [2] … 순서로 볼 수 있습니다. 조건과 대상은 원문에서 확인하세요.\n{}",labels.join("\n")),sources})
+    let notice = if english_notice {
+        format!("{}\n\n", crate::languages::ENGLISH_ANSWER_NOTICE)
+    } else {
+        String::new()
+    };
+    Ok(Update{phase:"READY".into(),text:format!("AI 생성 답변 · 원문 대조 필요\n질문: {q}\n\n{notice}{scope}{text}{arithmetic}\n\n근거 자료 · 아래 [근거 원문 보기]를 누르면 왼쪽에서 원문을 [1] [2] … 순서로 볼 수 있습니다. 조건과 대상은 원문에서 확인하세요.\n{}",labels.join("\n")),sources})
+}
+
+/// The model's search keywords that are written in English (ASCII with a letter).
+fn english_queries(query: &Value) -> Vec<String> {
+    query["queries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|s| s.is_ascii() && s.chars().any(|c| c.is_ascii_alphabetic()))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Documents about stored energy; the kit's W × hours arithmetic goes with them.
@@ -1860,7 +1910,7 @@ mod length_limit_tests {
     #[test]
     fn reasoning_retry_preserves_context_and_only_returns_final_answer() {
         let mut calls = vec![];
-        let v=complete_with_retry("fixed evidence",Value::Null,1000,1600,|r| {
+        let v=complete_with_retry("fixed evidence",Value::Null,1000,1600,"English",|r| {
             calls.push(r);
             if calls.len()==1 { Ok(json!({"stop_type":"limit","content":"unfinished thought"})) }
             else { Ok(json!({"stop_type":"eos","content":"<|channel>thought\nprivate reasoning\n<channel|>\n최종 답변"})) }
@@ -1887,6 +1937,7 @@ mod length_limit_tests {
             json!({"type":"object"}),
             3000,
             650,
+            "English",
             |r| {
                 requests.push(r);
                 Ok(if requests.len() == 1 {
@@ -1910,7 +1961,7 @@ mod length_limit_tests {
     #[test]
     fn never_accepts_truncated_json_or_retries_forever() {
         let mut n = 0;
-        let result = complete_with_retry("evidence", json!({}), 1000, 650, |_| {
+        let result = complete_with_retry("evidence", json!({}), 1000, 650, "English", |_| {
             n += 1;
             Ok(json!({"stopped_limit":true,"content":"{}"}))
         });
@@ -1920,18 +1971,22 @@ mod length_limit_tests {
     #[test]
     fn does_not_retry_without_room_or_on_cancel() {
         let mut n = 0;
-        assert!(complete_with_retry("", json!({}), 3430, 650, |_| {
-            n += 1;
-            Ok(json!({"stop_type":"limit"}))
-        })
-        .is_err());
+        assert!(
+            complete_with_retry("", json!({}), 3430, 650, "English", |_| {
+                n += 1;
+                Ok(json!({"stop_type":"limit"}))
+            })
+            .is_err()
+        );
         assert_eq!(n, 1);
         n = 0;
-        assert!(complete_with_retry("", json!({}), 1000, 650, |_| {
-            n += 1;
-            Err("Cancelled".into())
-        })
-        .is_err());
+        assert!(
+            complete_with_retry("", json!({}), 1000, 650, "English", |_| {
+                n += 1;
+                Err("Cancelled".into())
+            })
+            .is_err()
+        );
         assert_eq!(n, 1);
     }
     #[test]
@@ -2403,6 +2458,8 @@ mod reliability_tests {
                 budget: RefCell::new(Some(ai_policy::Budget::new())),
                 diagnostics: path.join("events"),
                 candidates: RefCell::new(vec![]),
+                english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
+                language: RefCell::new("English".into()),
             };
             let result = client.request("/test", None, 1);
             assert_eq!(result.err().map(|e| e.code), expected);
@@ -2422,6 +2479,8 @@ mod reliability_tests {
                 budget: RefCell::new(Some(ai_policy::Budget::new())),
                 diagnostics: path.join("events"),
                 candidates: RefCell::new(vec![]),
+                english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
+                language: RefCell::new("English".into()),
             };
             assert_eq!(
                 c.request("/test", None, 5).unwrap_err().code,
@@ -2613,6 +2672,8 @@ mod offline_boundary_test {
             budget: RefCell::new(Some(ai_policy::Budget::new())),
             diagnostics: path.join("unused-sos-test"),
             candidates: RefCell::new(vec![]),
+            english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
+            language: RefCell::new("English".into()),
         };
         let (tx, _rx) = mpsc::channel();
         for q in [
@@ -2982,5 +3043,201 @@ mod http_client_tests {
         drop(ex);
         assert!(t.elapsed() < Duration::from_millis(600));
         let _ = fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod language_flow_tests {
+    use super::*;
+    use crate::languages::ENGLISH_ANSWER_NOTICE;
+    use std::sync::{Arc, Mutex};
+
+    type Log = Arc<Mutex<Vec<(String, Value)>>>;
+
+    /// A scripted llama-server: templates echo the messages, every completion
+    /// returns the next scripted content, and each request is logged.
+    fn fake_server(completions: Vec<&'static str>) -> (String, Log) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let log: Log = Arc::default();
+        let seen = log.clone();
+        thread::spawn(move || {
+            let mut script = completions.into_iter();
+            for conn in listener.incoming() {
+                let Ok(mut c) = conn else { return };
+                let (mut req, mut tmp) = (Vec::new(), [0u8; 8192]);
+                let (head, body) = loop {
+                    if let Some(end) = find(&req, b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&req[..end]).to_string();
+                        let len = head
+                            .to_ascii_lowercase()
+                            .split("content-length:")
+                            .nth(1)
+                            .and_then(|v| v.split("\r\n").next()?.trim().parse().ok())
+                            .unwrap_or(0);
+                        if req.len() >= end + 4 + len {
+                            break (head, req[end + 4..end + 4 + len].to_vec());
+                        }
+                    }
+                    match c.read(&mut tmp) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => req.extend_from_slice(&tmp[..n]),
+                    }
+                };
+                let path = head.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                let reply = match path.as_str() {
+                    "/apply-template" => {
+                        json!({"prompt": body["messages"].to_string()}).to_string()
+                    }
+                    "/tokenize" => json!({"tokens": [1, 2, 3]}).to_string(),
+                    "/completion" => {
+                        let content = script.next().unwrap_or("");
+                        format!(
+                            "data: {}\n\ndata: {}\n\n",
+                            json!({"content": content, "stop": false}),
+                            json!({"content": "", "stop": true, "stop_type": "eos"})
+                        )
+                    }
+                    _ => "{}".to_owned(),
+                };
+                seen.lock().unwrap().push((path, body));
+                let _ = c.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                        reply.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        (url, log)
+    }
+
+    fn corpus() -> Vec<Value> {
+        vec![
+            json!({"id":"nz-boil-notice","title":"Stay safe during a Boil Water notice",
+            "body":"## Boil water\n\nBoil water for 1 minute before you drink it."}),
+        ]
+    }
+
+    fn ask(
+        completions: Vec<&'static str>,
+        english_answers: &[&str],
+        q: &str,
+    ) -> (Result<Update>, Vec<(String, Value)>) {
+        let (url, log) = fake_server(completions);
+        let dir = std::env::temp_dir().join(format!(
+            "gsak-lang-{}-{}",
+            std::process::id(),
+            url.rsplit(':').next().unwrap()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let _clean = Scratch(dir.clone());
+        let cancel = AtomicBool::new(false);
+        let client = Client {
+            url,
+            dir: &dir,
+            cancel: &cancel,
+            budget: RefCell::new(Some(ai_policy::Budget::new())),
+            diagnostics: dir.join("events"),
+            candidates: RefCell::new(vec![]),
+            english_answers,
+            language: RefCell::new("English".into()),
+        };
+        let (tx, _rx) = mpsc::channel();
+        let result = answer(&client, &corpus(), q, &tx);
+        let requests = log.lock().unwrap().clone();
+        (result, requests)
+    }
+
+    /// System prompts sent for the answer step.
+    fn answer_systems(requests: &[(String, Value)]) -> Vec<String> {
+        requests
+            .iter()
+            .filter(|(p, _)| p == "/apply-template")
+            .filter_map(|(_, b)| b["messages"][0]["content"].as_str().map(str::to_owned))
+            .filter(|s| s.starts_with("Answer a member of the public"))
+            .collect()
+    }
+
+    const SELECT: &str = r#"{"selected_ids":["P1"]}"#;
+
+    #[test]
+    fn non_english_queries_are_repaired_once() {
+        let (result, requests) = ask(
+            vec![
+                r#"{"language":"Korean","queries":["물 끓이기"]}"#, // gate:allow
+                r#"{"language":"Korean","queries":["물"]}"#,        // gate:allow
+            ],
+            &[],
+            "물은 어떻게 끓여요?", // gate:allow
+        );
+        assert_eq!(result.unwrap_err().code, Code::NoEvidence);
+        let completions = requests.iter().filter(|(p, _)| p == "/completion").count();
+        assert_eq!(completions, 2, "one repair, then no select or answer step");
+        let last_query = requests
+            .iter()
+            .filter(|(p, _)| p == "/apply-template")
+            .last()
+            .unwrap();
+        assert!(last_query.1["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("in English"));
+    }
+
+    #[test]
+    fn answer_uses_the_question_language() {
+        let (result, requests) = ask(
+            vec![
+                r#"{"language":"Spanish","queries":["boil water"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nHierva el agua durante 1 minuto.",
+            ],
+            &[],
+            "¿Cuánto tiempo hiervo el agua?",
+        );
+        let update = result.unwrap();
+        assert!(update.text.contains("Hierva el agua"), "{}", update.text);
+        assert!(!update.text.contains(ENGLISH_ANSWER_NOTICE));
+        let systems = answer_systems(&requests);
+        assert!(!systems.is_empty());
+        assert!(systems
+            .iter()
+            .all(|s| s.contains("Write the answer in Spanish.")));
+        let budget = requests
+            .iter()
+            .filter(|(p, _)| p == "/completion")
+            .last()
+            .unwrap();
+        assert!(budget.1["reasoning_budget_message"]
+            .as_str()
+            .unwrap()
+            .contains("in Spanish"));
+    }
+
+    #[test]
+    fn english_fallback_language_gets_english_answer_and_notice() {
+        let (result, requests) = ask(
+            vec![
+                r#"{"language":"Hindi","queries":["boil water"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nBoil water for 1 minute.",
+            ],
+            &["Hindi"],
+            "pani kitni der ubalna chahiye?",
+        );
+        let update = result.unwrap();
+        assert!(
+            update.text.contains(ENGLISH_ANSWER_NOTICE),
+            "{}",
+            update.text
+        );
+        let systems = answer_systems(&requests);
+        assert!(!systems.is_empty());
+        assert!(systems
+            .iter()
+            .all(|s| s.contains("Write the answer in English.")));
     }
 }
