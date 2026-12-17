@@ -242,6 +242,35 @@ pub fn numbers(s: &str) -> HashSet<String> {
         .map(|s| s.trim_matches('.').to_string())
         .collect()
 }
+/// The answer of a model without a thought channel. An empty `<think>` block
+/// (Qwen with thinking off) is dropped; any other reasoning markup is refused.
+pub fn plain_answer(raw: &str) -> Result<String> {
+    let mut text = raw.trim();
+    if let Some(rest) = text.strip_prefix("<think>") {
+        match rest.split_once("</think>") {
+            Some((inside, after)) if inside.trim().is_empty() => text = after.trim(),
+            _ => {
+                return Err(fail(
+                    Code::Protocol,
+                    "The answer contains reasoning markup.",
+                ))
+            }
+        }
+    }
+    if text.is_empty() {
+        return Err(fail(Code::Protocol, "The answer is empty."));
+    }
+    if ["<think>", "</think>", "<|channel>", "<channel|>"]
+        .iter()
+        .any(|t| text.contains(t))
+    {
+        return Err(fail(
+            Code::Protocol,
+            "The answer contains reasoning markup.",
+        ));
+    }
+    Ok(text.to_owned())
+}
 pub fn thinking_answer(raw: &str) -> Result<String> {
     let body = raw
         .trim_start()
@@ -516,6 +545,22 @@ mod tests {
         assert!(grounded_check("Cool the burn for 20 minutes.", evidence, true).is_ok());
         assert!(grounded_check("Call NHS 111.", "Call NHS 111.", false).is_ok());
         assert!(grounded_check("Boil for 10 minutes.", "Boil for 1 minute.", false).is_err());
+    }
+    #[test]
+    fn plain_answers_drop_an_empty_think_block_and_reject_channel_tokens() {
+        assert_eq!(plain_answer("  Boil water.\n").unwrap(), "Boil water.");
+        assert_eq!(
+            plain_answer("<think>\n\n</think>\n\nBoil water.").unwrap(),
+            "Boil water."
+        );
+        for bad in [
+            "",
+            "  ",
+            "<think>reasoning</think>Boil",
+            "<|channel>thought\nx<channel|>y",
+        ] {
+            assert_eq!(plain_answer(bad).unwrap_err().code, Code::Protocol, "{bad}");
+        }
     }
     #[test]
     fn stop_reasons_and_truncation() {

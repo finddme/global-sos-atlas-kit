@@ -76,6 +76,9 @@ pub struct AiAssets {
     /// Shared libraries the engine loads (llama.cpp's `llama-server.exe` is a
     /// small launcher; the inference code lives in these files).
     pub engine_libs: Vec<Asset>,
+    /// The model writes its reasoning in Gemma's thought channel before the
+    /// answer. Models without it (`"thinking": "none"`) answer directly.
+    pub thinking: bool,
 }
 
 /// This edition's folder under the per-user state/app-data directory. The
@@ -184,12 +187,20 @@ pub fn ai_assets(data: &Path) -> Result<AiAssets, String> {
             .transpose()?
             .unwrap_or_default()
     };
+    let thinking = thinking_format(&manifest["model"], env("SOS_AI_THINKING").as_deref());
     Ok(AiAssets {
         model,
         model_parts,
         engine,
         engine_libs,
+        thinking,
     })
+}
+
+/// Whether the model uses the thought channel: the manifest's model
+/// `"thinking"` entry, overridden by SOS_AI_THINKING ("none" or "channel").
+pub fn thinking_format(model: &Value, env: Option<&str>) -> bool {
+    env.or(model["thinking"].as_str()) != Some("none")
 }
 
 pub const AI_PACK_MISSING: &str = "The AI add-on pack is not installed. Download the two AI pack zips (ai-pack-1, ai-pack-2) from the Releases page into your Downloads folder or the GlobalSOSAtlasKit folder, then press p again.";
@@ -307,6 +318,18 @@ mod tests {
             Some("AI is not available in this build yet.")
         );
         fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn model_thinking_format_comes_from_the_manifest_or_the_environment() {
+        let j = |v: &str| serde_json::from_str::<Value>(v).unwrap();
+        assert!(thinking_format(&j("{}"), None));
+        assert!(!thinking_format(&j(r#"{"thinking":"none"}"#), None));
+        assert!(!thinking_format(&j("{}"), Some("none")));
+        assert!(thinking_format(
+            &j(r#"{"thinking":"none"}"#),
+            Some("channel")
+        ));
     }
 
     #[test]

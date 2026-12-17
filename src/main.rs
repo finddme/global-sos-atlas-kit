@@ -1824,6 +1824,65 @@ fn ai_check_run(
     emit(serde_json::json!({"step":"done"}));
     Ok(())
 }
+/// Headless evaluation run (dev/poc/model-evaluation/run_eval.py): starts the
+/// model once, asks each question of a JSON-lines file (`id`, `question`) the
+/// way the app does, and prints one JSON line per answer. An answer that stops
+/// the engine is recorded and the model is started again; nothing is re-asked.
+fn ai_eval_run(docs: &[Doc], data: &Path, input: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use ai_runtime::Controller;
+    let wait = |c: &mut Controller, phases: &[&str], secs: u64| -> Result<String, String> {
+        let start = Instant::now();
+        loop {
+            c.poll();
+            if phases.contains(&c.status.phase.as_str()) {
+                return Ok(c.status.phase.clone());
+            }
+            if matches!(c.status.phase.as_str(), "UNAVAILABLE" | "CONFIRM_MEMORY") {
+                return Err(c.status.text.clone());
+            }
+            if start.elapsed() > Duration::from_secs(secs) {
+                return Err(format!("Timed out (now {})", c.status.phase));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let mut c = Controller::new(data.to_path_buf(), ai_corpus(docs));
+    if let Some(reason) = &c.unavailable {
+        return Err(reason.clone().into());
+    }
+    let start_model = |c: &mut Controller| -> Result<(), String> {
+        c.start();
+        match wait(c, &["READY", "ERROR"], 600)?.as_str() {
+            "READY" => Ok(()),
+            _ => Err(c.status.text.clone()),
+        }
+    };
+    start_model(&mut c)?;
+    for line in fs::read_to_string(input)?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+    {
+        let row: serde_json::Value = serde_json::from_str(line)?;
+        let question = row["question"].as_str().ok_or("Missing question")?;
+        let started = Instant::now();
+        c.submit(question.to_string());
+        let phase = wait(&mut c, &["READY", "ERROR"], 900)?;
+        println!(
+            "{}",
+            serde_json::json!({"id": row["id"], "question": question, "phase": phase,
+                "text": c.status.text, "sources": c.status.sources,
+                "generated": c.status.text.starts_with("AI-generated answer"),
+                "ms": started.elapsed().as_millis()})
+        );
+        io::Write::flush(&mut io::stdout())?;
+        if phase != "READY" {
+            start_model(&mut c)?;
+        }
+    }
+    c.stop();
+    wait(&mut c, &["OFF"], 15)?;
+    Ok(())
+}
 /// Classic Windows console with a CJK font: measure which ambiguous-width
 /// characters it draws two cells wide and spell them out in displayed text
 /// (see `console_width`). Search still uses the original body.
@@ -2311,6 +2370,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut dump = false;
     let mut status_only = false;
     let mut ai_check = false;
+    let mut ai_eval: Option<PathBuf> = None;
     let mut query = String::new();
     let mut cat = "All".to_string();
     let mut args = env::args().skip(1);
@@ -2323,6 +2383,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--dump" => dump = true,
             "--status" => status_only = true,
             "--ai-check" => ai_check = true,
+            "--ai-eval" => ai_eval = Some(PathBuf::from(args.next().ok_or("Missing questions")?)),
             "--query" => query = args.next().ok_or("Missing query")?,
             "--category" => cat = args.next().ok_or("Missing category")?,
             _ => return Err(format!("Unknown argument: {a}").into()),
@@ -2337,6 +2398,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let (mut docs, pdf) = load(&root)?;
+    if let Some(input) = ai_eval {
+        return ai_eval_run(&docs, &layout::data_root(&root), &input);
+    }
     if ai_check {
         let question = if query.is_empty() {
             "What should I do with the refrigerator door in a power outage?"

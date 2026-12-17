@@ -891,6 +891,8 @@ struct Client<'a> {
     english_answers: &'a [&'a str],
     /// The language the current answer is written in.
     language: RefCell<String>,
+    /// The model writes reasoning in a thought channel (see `layout::AiAssets`).
+    thinking: bool,
 }
 impl Client<'_> {
     fn log(&self, v: Value) {
@@ -997,7 +999,7 @@ impl Client<'_> {
             .map_err(|e| fail(Code::Protocol, format!("Invalid engine response: {e}")))
     }
     fn prompt(&self, system: &str, user: &str, prose: bool) -> Result<(String, usize)> {
-        let formatted=self.request("/apply-template",Some(json!({"messages":[{"role":"system","content":system},{"role":"user","content":escape_data(user)}],"chat_template_kwargs":{"enable_thinking":prose}})),10)?;
+        let formatted=self.request("/apply-template",Some(json!({"messages":[{"role":"system","content":system},{"role":"user","content":escape_data(user)}],"chat_template_kwargs":{"enable_thinking":prose && self.thinking}})),10)?;
         let prompt = formatted["prompt"]
             .as_str()
             .ok_or("No prompt template")?
@@ -1029,12 +1031,20 @@ impl Client<'_> {
         }
         let started = Instant::now();
         let language = self.language.borrow().clone();
-        let result = complete_with_retry(&prompt, schema, count, limit, &language, |request| {
-            if let Some(b) = self.budget.borrow_mut().as_mut() {
-                b.reserve(request["n_predict"].as_u64().unwrap_or(0) as usize)?;
-            }
-            self.request("/completion", Some(request), 180)
-        });
+        let result = complete_with_retry(
+            &prompt,
+            schema,
+            count,
+            limit,
+            &language,
+            self.thinking,
+            |request| {
+                if let Some(b) = self.budget.borrow_mut().as_mut() {
+                    b.reserve(request["n_predict"].as_u64().unwrap_or(0) as usize)?;
+                }
+                self.request("/completion", Some(request), 180)
+            },
+        );
         if let Some(dir) = std::env::var_os("SOS_AI_TRACE_DIR") {
             let dir = PathBuf::from(dir);
             let _ = fs::create_dir_all(&dir);
@@ -1062,6 +1072,7 @@ fn complete_with_retry<F>(
     input_tokens: usize,
     limit: usize,
     language: &str,
+    thinking: bool,
     mut request: F,
 ) -> Result<Value>
 where
@@ -1096,7 +1107,7 @@ where
         }
         if !schema.is_null() {
             payload["json_schema"] = schema.clone();
-        } else {
+        } else if thinking {
             payload["reasoning_budget_tokens"] = json!(ai_policy::ANSWER_THINKING_TOKENS);
             payload["reasoning_budget_start_tag"] = json!("<|channel>thought\n");
             payload["reasoning_budget_end_tags"] = json!(["<channel|>"]);
@@ -1112,9 +1123,12 @@ where
             return Err(fail(Code::Length,format!("The answer stopped unfinished at the output limit after {} attempt(s). Check the documents or split the question.",attempt+1)));
         }
         if schema.is_null() {
-            return Ok(json!(ai_policy::thinking_answer(
-                result["content"].as_str().ok_or("No completion")?
-            )?));
+            let content = result["content"].as_str().ok_or("No completion")?;
+            return Ok(json!(if thinking {
+                ai_policy::thinking_answer(content)?
+            } else {
+                ai_policy::plain_answer(content)?
+            }));
         }
         let parsed = serde_json::from_str(result["content"].as_str().ok_or("No completion")?)
             .map_err(|e| fail(Code::Schema, format!("Invalid model JSON: {e}")))?;
@@ -1206,6 +1220,7 @@ fn serve(
         candidates: RefCell::new(vec![]),
         english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
         language: RefCell::new("English".into()),
+        thinking: assets.thinking,
     };
     client.log(json!({"event":"start","context":4096,"threads":4,"answer_reasoning_budget":ai_policy::ANSWER_THINKING_TOKENS,"engine_sha256":assets.engine.sha256,"model_sha256":assets.model.sha256,"platform":crate::layout::platform(),"available_memory_kib":available_memory(),"memory_check_skipped":memory_check_skipped()}));
     let start = Instant::now();
@@ -1939,7 +1954,7 @@ mod length_limit_tests {
     #[test]
     fn reasoning_retry_preserves_context_and_only_returns_final_answer() {
         let mut calls = vec![];
-        let v=complete_with_retry("fixed evidence",Value::Null,1000,1600,"English",|r| {
+        let v=complete_with_retry("fixed evidence",Value::Null,1000,1600,"English",true,|r| {
             calls.push(r);
             if calls.len()==1 { Ok(json!({"stop_type":"limit","content":"unfinished thought"})) }
             else { Ok(json!({"stop_type":"eos","content":"<|channel>thought\nprivate reasoning\n<channel|>\nfinal answer"})) }
@@ -1967,6 +1982,7 @@ mod length_limit_tests {
             3000,
             650,
             "English",
+            true,
             |r| {
                 requests.push(r);
                 Ok(if requests.len() == 1 {
@@ -1990,7 +2006,7 @@ mod length_limit_tests {
     #[test]
     fn never_accepts_truncated_json_or_retries_forever() {
         let mut n = 0;
-        let result = complete_with_retry("evidence", json!({}), 1000, 650, "English", |_| {
+        let result = complete_with_retry("evidence", json!({}), 1000, 650, "English", true, |_| {
             n += 1;
             Ok(json!({"stopped_limit":true,"content":"{}"}))
         });
@@ -2001,7 +2017,7 @@ mod length_limit_tests {
     fn does_not_retry_without_room_or_on_cancel() {
         let mut n = 0;
         assert!(
-            complete_with_retry("", json!({}), 3430, 650, "English", |_| {
+            complete_with_retry("", json!({}), 3430, 650, "English", true, |_| {
                 n += 1;
                 Ok(json!({"stop_type":"limit"}))
             })
@@ -2010,7 +2026,7 @@ mod length_limit_tests {
         assert_eq!(n, 1);
         n = 0;
         assert!(
-            complete_with_retry("", json!({}), 1000, 650, "English", |_| {
+            complete_with_retry("", json!({}), 1000, 650, "English", true, |_| {
                 n += 1;
                 Err("Cancelled".into())
             })
@@ -2495,6 +2511,7 @@ mod reliability_tests {
                 candidates: RefCell::new(vec![]),
                 english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
                 language: RefCell::new("English".into()),
+                thinking: true,
             };
             let result = client.request("/test", None, 1);
             assert_eq!(result.err().map(|e| e.code), expected);
@@ -2516,6 +2533,7 @@ mod reliability_tests {
                 candidates: RefCell::new(vec![]),
                 english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
                 language: RefCell::new("English".into()),
+                thinking: true,
             };
             assert_eq!(
                 c.request("/test", None, 5).unwrap_err().code,
@@ -2717,6 +2735,7 @@ mod offline_boundary_test {
             candidates: RefCell::new(vec![]),
             english_answers: crate::languages::ENGLISH_ANSWER_LANGUAGES,
             language: RefCell::new("English".into()),
+            thinking: true,
         };
         let (tx, _rx) = mpsc::channel();
         for q in [
@@ -2974,6 +2993,22 @@ mod improvement_sampling {
 }
 
 #[cfg(test)]
+mod thinking_format_tests {
+    use super::*;
+    #[test]
+    fn models_without_thinking_get_no_reasoning_budget_and_plain_answers() {
+        let mut sent = vec![];
+        let v = complete_with_retry("evidence", Value::Null, 1000, 1600, "English", false, |r| {
+            sent.push(r);
+            Ok(json!({"stop_type":"eos","content":"Boil water for 1 minute."}))
+        })
+        .unwrap();
+        assert_eq!(v, "Boil water for 1 minute.");
+        assert!(sent[0].get("reasoning_budget_tokens").is_none());
+        assert!(sent[0].get("reasoning_budget_message").is_none());
+    }
+}
+#[cfg(test)]
 mod http_client_tests {
     use super::*;
 
@@ -3196,6 +3231,7 @@ mod language_flow_tests {
             candidates: RefCell::new(vec![]),
             english_answers,
             language: RefCell::new("English".into()),
+            thinking: true,
         };
         let (tx, _rx) = mpsc::channel();
         let result = answer(&client, &corpus, q, &tx);
