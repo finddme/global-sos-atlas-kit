@@ -83,25 +83,104 @@ fn hash(b: &[u8]) -> String {
 fn load(root: &Path) -> Result<(Vec<Doc>, PathBuf), Box<dyn std::error::Error>> {
     library::load_approved(root)
 }
-fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
-    let q = query.case_fold().collect::<String>();
-    let words = q.split_whitespace().collect::<Vec<_>>();
-    docs.iter()
-        .enumerate()
-        .filter(|(_, d)| {
-            if cat != "All" && !d.categories.iter().any(|c| c == cat) {
-                return false;
-            }
-            if words.is_empty() {
-                return true;
-            }
-            let s = format!("{} {}", d.title, d.body)
-                .case_fold()
-                .collect::<String>();
-            words.iter().all(|w| s.contains(w))
-        })
-        .map(|(i, _)| i)
+/// Common words that say nothing about the topic ("what do I do if ...").
+const STOP_WORDS: &[&str] = &[
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could", "do", "does", "for", "from",
+    "get", "has", "have", "how", "i", "if", "in", "is", "it", "its", "me", "my", "of", "on", "or",
+    "our", "should", "so", "that", "the", "there", "this", "to", "we", "what", "when", "where",
+    "which", "who", "why", "will", "with", "would", "you", "your",
+];
+/// Lower-case words; apostrophes (straight or curly) are dropped so "doesn't"
+/// is one word however it is typed.
+fn words(s: &str) -> Vec<String> {
+    s.case_fold()
+        .filter(|c| !matches!(c, '\'' | '\u{2019}' | '\u{2018}'))
+        .collect::<String>()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
         .collect()
+}
+/// Search terms of a query: common words are left out unless nothing else is
+/// left, and endings are dropped so "wounds" finds "wound".
+fn query_terms(query: &str) -> Vec<String> {
+    let all = words(query);
+    let topical: Vec<String> = all
+        .iter()
+        .filter(|w| !STOP_WORDS.contains(&w.as_str()))
+        .cloned()
+        .collect();
+    let mut terms: Vec<String> = Vec::new();
+    for w in if topical.is_empty() { all } else { topical } {
+        // Word endings are dropped when a stem of 4+ letters is left, so the
+        // term also finds the other forms ("cooking" finds "cook", "cooked"). "-ed" is kept: "contaminated" must not
+        // become "contaminat" and rank soil pages first for "contaminated water".
+        let stem = ["ing", "s"]
+            .iter()
+            .find(|e| w.ends_with(*e) && !w.ends_with("ss") && w.len() >= e.len() + 4)
+            .map(|e| w[..w.len() - e.len()].to_string());
+        let t = stem.unwrap_or(w);
+        if !terms.contains(&t) {
+            terms.push(t);
+        }
+    }
+    terms
+}
+/// Documents for a query, best first. A term matches a word that starts with
+/// it ("bleed" finds "bleeding", "mine" does not find "determine"). Documents
+/// that match more terms come first; among those, terms that few documents use
+/// count for more than common ones ("food" over "emergency"), and a term in
+/// the title counts for more than one in the body. Ties keep library order. An
+/// empty query lists the category in library order.
+fn search(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
+    let terms = query_terms(query);
+    let in_cat = |d: &Doc| cat == "All" || d.categories.iter().any(|c| c == cat);
+    if terms.is_empty() {
+        return (0..docs.len()).filter(|&i| in_cat(&docs[i])).collect();
+    }
+    // Per document and term: (in title, uses in body).
+    let found: Vec<Vec<(bool, usize)>> = docs
+        .iter()
+        .map(|d| {
+            let title = words(&d.title);
+            let body = words(&d.body);
+            terms
+                .iter()
+                .map(|t| {
+                    (
+                        title.iter().any(|w| w.starts_with(t.as_str())),
+                        body.iter().filter(|w| w.starts_with(t.as_str())).count(),
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    let n = docs.len() as f64;
+    let weight: Vec<f64> = (0..terms.len())
+        .map(|k| {
+            let df = found.iter().filter(|f| f[k].0 || f[k].1 > 0).count() as f64;
+            ((n + 1.0) / (df + 0.5)).ln()
+        })
+        .collect();
+    let mut hits: Vec<(usize, f64, usize)> = Vec::new();
+    for (i, d) in docs.iter().enumerate() {
+        if !in_cat(d) {
+            continue;
+        }
+        let (mut matched, mut score) = (0, 0.0);
+        for (k, &(t_title, uses)) in found[i].iter().enumerate() {
+            if t_title || uses > 0 {
+                matched += 1;
+                score +=
+                    weight[k] * (2.0 * t_title as u8 as f64 + (1.0 + uses.min(20) as f64).ln());
+            }
+        }
+        if matched > 0 {
+            hits.push((matched, score, i));
+        }
+    }
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+    hits.into_iter().map(|h| h.2).collect()
 }
 fn browse(docs: &[Doc], query: &str, cat: &str) -> Vec<usize> {
     search(docs, query, cat)
@@ -2814,6 +2893,113 @@ mod tests {
             assert!(text.contains("[4] Open the map"), "{w}x{h}");
             assert!(!text.contains("No documents yet."), "{w}x{h}");
         }
+    }
+
+    fn doc(title: &str, cat: &str, body: &str) -> Doc {
+        Doc {
+            id: title.to_lowercase().replace(' ', "-"),
+            title: title.into(),
+            categories: vec![cat.into()],
+            file: String::new(),
+            body: body.into(),
+            display_body: body.into(),
+            record: String::new(),
+            source: String::new(),
+            original_uri: String::new(),
+            spread: 0,
+            original_path: PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn search_ranks_title_and_more_matching_words_first() {
+        let docs = vec![
+            doc(
+                "Burns",
+                "Health",
+                "Do not boil anything. Use cool water on the burn.",
+            ),
+            doc(
+                "Diarrhoea",
+                "Health",
+                "Drink water. Water that is boiled is safe.",
+            ),
+            doc(
+                "Boil water notice",
+                "Water",
+                "Bring water to a rolling boil for one minute.",
+            ),
+        ];
+        assert_eq!(search(&docs, "boil water", "All")[0], 2);
+        assert_eq!(search(&docs, "tsunami", "All"), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn search_matches_whole_words_and_word_starts_only() {
+        let docs = vec![
+            doc("Landslides", "Evacuation", "We determine the risk."),
+            doc(
+                "War zones",
+                "Evacuation",
+                "Land mines and unexploded ordnance.",
+            ),
+        ];
+        assert_eq!(search(&docs, "land mine", "All")[0], 1);
+        assert!(
+            !search(&docs, "mine", "All").contains(&0),
+            "determine is not mine"
+        );
+        assert!(search(&docs, "bleed", "All").is_empty());
+        let docs = vec![doc("Bleeding", "Health", "Press on the bleeding wound.")];
+        assert_eq!(search(&docs, "bleed", "All"), vec![0]);
+        assert_eq!(search(&docs, "wounds", "All"), vec![0]);
+        let docs = vec![doc("No-cook food", "Food", "Food you do not need to cook.")];
+        assert_eq!(search(&docs, "cooking", "All"), vec![0]);
+    }
+
+    #[test]
+    fn search_accepts_sentences_and_curly_apostrophes() {
+        let docs = vec![
+            doc("Hypothermia", "Health", "Keep warm."),
+            doc(
+                "Severe bleeding",
+                "Health",
+                "If the bleeding doesn\u{2019}t stop, press harder on the deep cut.",
+            ),
+        ];
+        assert_eq!(
+            search(
+                &docs,
+                "what do I do if a deep cut won't stop bleeding",
+                "All"
+            ),
+            vec![1]
+        );
+        assert_eq!(search(&docs, "doesn't", "All"), vec![1]);
+        // A query made only of common words still searches for them.
+        assert_eq!(search(&docs, "the", "All"), vec![1]);
+    }
+
+    #[test]
+    fn search_weighs_rare_words_above_common_ones() {
+        let docs = vec![
+            doc(
+                "What to do in an emergency",
+                "Evacuation",
+                "In an emergency, stay calm. Keep some food.",
+            ),
+            doc(
+                "Supplies you need",
+                "Food",
+                "Store food and water. Food that keeps. Tinned food. In an emergency.",
+            ),
+            doc(
+                "Chemical emergency",
+                "Evacuation",
+                "Emergency services will tell you.",
+            ),
+        ];
+        assert_eq!(search(&docs, "emergency food", "All")[0], 1);
     }
 
     #[test]
