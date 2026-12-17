@@ -44,15 +44,19 @@ type Error = Box<dyn std::error::Error>;
 /// The approved, hash-checked country map files: (content root, map directory).
 /// The list may be empty: the viewer then shows only its built-in world map.
 fn verified_maps(root: &Path) -> Result<(PathBuf, PathBuf), Error> {
-    let root = root.canonicalize()?;
-    let manifest: Value = serde_json::from_slice(&fs::read(root.join("maps.json"))?)?;
+    const NO_LIST: &str = "The map list (content-library/maps.json) is missing or damaged. Copy the kit again from the release zip.";
+    let root = root.canonicalize().map_err(|_| NO_LIST)?;
+    let bytes = fs::read(root.join("maps.json")).map_err(|_| NO_LIST)?;
+    let manifest: Value = serde_json::from_slice(&bytes).map_err(|_| NO_LIST)?;
     if manifest["approved"] != true {
         return Err("Map bundle has not passed offline verification".into());
     }
     let relative = manifest["directory"]
         .as_str()
         .ok_or("Missing map directory")?;
-    let dir = root.join(relative).canonicalize()?;
+    let dir = root.join(relative).canonicalize().map_err(|_| {
+        "The map folder (content-library/maps) is missing. Copy the kit again from the release zip."
+    })?;
     if !dir.starts_with(&root) {
         return Err("Map directory escapes content library".into());
     }
@@ -123,11 +127,20 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
     if !executable.is_file() {
         return Err("Bundled Organic Maps runtime is missing".into());
     }
+    // The viewer's own resources (countries.json of the pinned map edition,
+    // styles, fonts), not the older ones inside the Flatpak app it runs in.
+    let resources = runtime.join("overlay/data");
+    if !resources.join("countries.json").is_file() {
+        return Err("Bundled Organic Maps resources are missing".into());
+    }
     let state = runtime.join("state");
     fs::create_dir_all(&state)?;
     fs::write(
         state.join("fonts.conf"),
-        r#"<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><include>/etc/fonts/fonts.conf</include><dir>/app/share/organicmaps/data/fonts</dir></fontconfig>"#,
+        format!(
+            r#"<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><include>/etc/fonts/fonts.conf</include><dir>{}</dir></fontconfig>"#,
+            resources.join("fonts").display()
+        ),
     )?;
     let log = state.join("viewer.log");
     let output = fs::OpenOptions::new()
@@ -164,7 +177,7 @@ fn command(root: &Path) -> Result<(Command, PathBuf), Error> {
     ))
     .arg(format!("XDG_CACHE_HOME={}", state.join("cache").display()))
     .arg(viewer)
-    .arg("--resources_path=/app/share/organicmaps/data")
+    .arg(format!("--resources_path={}", resources.display()))
     .arg(format!("--data_path={}", dir.display()))
     .arg("--lang=en")
     .stdin(Stdio::null())
@@ -366,7 +379,9 @@ mod tests {
         assert!(!args.iter().any(|x| x.contains("llama")));
         assert!(args.iter().any(|x| x.starts_with("FONTCONFIG_FILE=")));
         assert!(args.iter().any(|x| x.ends_with("overlay/bin/OMaps")));
-        assert!(args.contains(&"--resources_path=/app/share/organicmaps/data".to_owned()));
+        assert!(args
+            .iter()
+            .any(|x| x.starts_with("--resources_path=") && x.ends_with("overlay/data")));
         // No Korean input method wrapper and no facility hand-off file in this edition.
         assert!(!args.iter().any(|x| x.contains("/ime/")
             || x.contains("korean-input")
@@ -438,7 +453,8 @@ mod tests {
     fn a_missing_maps_json_is_an_error_not_a_panic() {
         let root = temp_library("missing", None);
         assert!(verified_maps(&root).is_err());
-        assert!(launch(&root).starts_with("Maps: "));
+        let text = launch(&root);
+        assert!(text.starts_with("Maps: The map list"), "{text}");
         fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
     #[test]

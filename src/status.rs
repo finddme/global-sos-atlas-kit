@@ -14,6 +14,31 @@ fn license_of(record: &Value) -> String {
         .to_string()
 }
 
+/// The kit's map file list (`data/maps-catalog.tsv`), or in a checkout the
+/// committed `integrations/maps/sha256-<edition>.tsv` it is made from.
+fn map_catalog(root: &Path) -> Option<map_files::Catalog> {
+    let data = root.parent()?;
+    if let Ok(c) = map_files::Catalog::load(data) {
+        return Some(c);
+    }
+    let dir = data.parent()?.join("integrations/maps");
+    let (edition, path) = fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let v: u32 = name
+                .strip_prefix("sha256-")?
+                .strip_suffix(".tsv")?
+                .parse()
+                .ok()?;
+            Some((v, e.path()))
+        })
+        .max()?;
+    let text = fs::read_to_string(path).ok()?;
+    map_files::Catalog::parse(&format!("# version {edition}\n{text}")).ok()
+}
+
 pub(super) fn report(root: &Path) -> Result<String, Error> {
     let entries: Vec<String> = serde_json::from_slice(&fs::read(root.join("approved.json"))?)?;
     let (approved, _) = library::load_approved(root)?;
@@ -74,6 +99,16 @@ pub(super) fn report(root: &Path) -> Result<String, Error> {
                 "| **Total** | **{reqs}** |\n\n{public_zero} requirement(s) have no approved source and {public_one} have only one.\n\n",
             ));
         }
+    }
+    s.push_str("## Maps\n\n");
+    match map_catalog(root) {
+        Some(c) => s.push_str(&format!(
+            "- Edition {v}: {n} region files, {size}, on the releases `maps-{v}-a` and `maps-{v}-b`. Installed from the map window, or with `f` in the Maps category.\n\n",
+            v = c.version,
+            n = c.len(),
+            size = map_files::size_text(c.total_bytes())
+        )),
+        None => s.push_str("- No map file list yet: only the world base map.\n\n"),
     }
     s.push_str("## AI\n\n");
     s.push_str("- Off in the default build until its prompts and policy are rewritten in English (plan 4).\n");

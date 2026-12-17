@@ -65,8 +65,9 @@ impl Catalog {
         Ok(Catalog { version, files })
     }
     pub fn load(data: &Path) -> Result<Catalog, String> {
-        let text = fs::read_to_string(data.join(CATALOG_FILE))
-            .map_err(|e| format!("The map file list (data/{CATALOG_FILE}) cannot be read: {e}"))?;
+        let text = fs::read_to_string(data.join(CATALOG_FILE)).map_err(|_| {
+            format!("The map file list (data/{CATALOG_FILE}) is missing or cannot be read.")
+        })?;
         Catalog::parse(&text)
     }
     pub fn get(&self, name: &str) -> Option<&Entry> {
@@ -74,6 +75,10 @@ impl Catalog {
     }
     pub fn len(&self) -> usize {
         self.files.len()
+    }
+    /// Size of every file in the list together.
+    pub fn total_bytes(&self) -> u64 {
+        self.files.values().map(|e| e.size).sum()
     }
     /// The catalog name for a file as it may sit in a downloads folder: with
     /// GitHub's dots for spaces, and with a browser's " (1)" copy mark.
