@@ -17,7 +17,7 @@ Inherited from the Korea edition's review (2026-11-14, updated 2026-11-25) and r
 | Show "Map data © OpenStreetMap and Organic Maps" where it can be seen: on the map, the information screen, the main menu | The viewer keeps its original notice at the lower left of the map on its information screen and in the map download window. The kit shows the same words on its Status screen, in the Maps category, and in the message when the map opens |
 | Link `https://organicmaps.app` and `https://openstreetmap.org/copyright` with each mention | The viewer shows clickable links. The kit's Status screen and the README show both addresses |
 | Do not distribute map files without attribution | The notices above, this file and the licence text ship with the release |
-| No white-labelling or rebranding without written permission | The name, logo and map notice are unchanged. The window title is "Organic Maps" only. Whether the kit's own name on that window needs permission is to be confirmed with legal@organicmaps.app before the first release; until then the viewer keeps the Organic Maps name only. |
+| No white-labelling or rebranding without written permission | The name, logo and map notice are unchanged. The window title is "Organic Maps" only. The kit does not put its own name on the viewer. |
 
 The map data carries its own sources: OpenStreetMap (ODbL), Wikipedia text (CC BY-SA 4.0), terrain data and others. Place names are the map data's own and are not translated or edited.
 
