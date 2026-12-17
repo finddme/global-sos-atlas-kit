@@ -27,7 +27,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use unicode_casefold::UnicodeCaseFold;
 use unicode_width::UnicodeWidthChar;
 mod agent_prompts;
 mod agentic_policy;

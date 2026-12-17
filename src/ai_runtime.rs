@@ -1091,7 +1091,8 @@ where
             payload["reasoning_budget_tokens"] = json!(ai_policy::ANSWER_THINKING_TOKENS);
             payload["reasoning_budget_start_tag"] = json!("<|channel>thought\n");
             payload["reasoning_budget_end_tags"] = json!(["<channel|>"]);
-            payload["reasoning_budget_message"] = json!(agent_prompts::ANSWER_BUDGET_MESSAGE);
+            payload["reasoning_budget_message"] =
+                json!(agent_prompts::ANSWER_BUDGET_MESSAGE.replace("{language}", "English"));
         }
         let result = request(payload)?;
         if !ai_policy::completion(&result)? {
@@ -1310,7 +1311,12 @@ fn answer(
         return Err(fail(Code::Freshness,"오프라인 자료로 현재·미래의 운영·통행·경보 상태를 확인할 수 없습니다. 저장된 안내나 등록 상태는 실시간 확인이 아닙니다. 현재 현장 안내와 담당 기관의 확인이 필요합니다."));
     }
 
-    let query_result=client.ask("사용자가 필요한 정보가 실린 문서의 제목을 생각하여 한국어 검색어를 최대 3개 만드세요. 질문의 상황 이름을 모든 검색어에 반복하지 마세요. 무엇을 챙기는지 물으면 준비물이나 비상물품처럼 필요한 정보의 종류를 검색하고, 행동 방법을 물으면 그 행동의 이름을 검색하세요. 자료에 쓰일 동의어도 활용하세요. 예: 겨울 산행에 챙길 것을 물으면 겨울 상황 대처가 아니라 등산 준비물, 필수품처럼 검색합니다. 검색은 AND 방식이므로 짧은 명사 위주로 만들고, 최소 하나는 단일 핵심 명사로 만드세요. queries 배열을 반환하세요.",q,agentic_policy::query_schema()["schema"].clone(),160);
+    let query_result = client.ask(
+        agent_prompts::QUERY_BASE,
+        q,
+        agentic_policy::query_schema()["schema"].clone(),
+        160,
+    );
     let query = match query_result {
         Ok(v) => v,
         Err(e) if matches!(e.code, Code::Schema | Code::Length) => ai_policy::fallback_queries(q),
@@ -1412,11 +1418,7 @@ fn answer(
     };
     // Whole mandatory sections stay together. Only optional documents may be
     // removed to meet the measured tokenizer budget; no byte/character slicing.
-    let answer_system = if selected_owned.iter().any(|d| d["mandatory"] == true) {
-        agent_prompts::ANSWER_BUNDLED.to_owned()
-    } else {
-        agent_prompts::ANSWER_BASE.to_owned()
-    };
+    let answer_system = agent_prompts::ANSWER_BASE.replace("{language}", "English");
     let mut answer_input;
     loop {
         answer_input = grounded_input(&selected_owned, q, calculation.as_deref());
@@ -1910,7 +1912,7 @@ mod length_limit_tests {
             assert_eq!(r["reasoning_budget_end_tags"], json!(["<channel|>"]));
             assert_eq!(
                 r["reasoning_budget_message"],
-                agent_prompts::ANSWER_BUDGET_MESSAGE
+                agent_prompts::ANSWER_BUDGET_MESSAGE.replace("{language}", "English")
             );
         }
     }

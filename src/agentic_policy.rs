@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
 pub fn query_schema() -> Value {
-    json!({"type":"json_schema","schema":{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":3}},"required":["queries"],"additionalProperties":false}})
+    json!({"type":"json_schema","schema":{"type":"object","properties":{"language":{"type":"string","maxLength":40},"queries":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":3}},"required":["language","queries"],"additionalProperties":false}})
 }
 // Treat model output as data only. No shell evaluation, no question-specific dictionary.
 pub fn queries(raw: &str) -> Vec<String> {
@@ -73,6 +73,13 @@ pub fn relevance(doc: &Value, queries: &[String]) -> usize {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn query_schema_asks_for_the_question_language() {
+        let s = query_schema();
+        assert_eq!(s["schema"]["required"], json!(["language", "queries"]));
+        assert_eq!(s["schema"]["properties"]["language"]["type"], "string");
+    }
+
     use super::*;
     #[test]
     fn validates_json_and_size_not_word_count() {
