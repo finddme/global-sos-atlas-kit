@@ -83,63 +83,31 @@ mod tests {
     use super::*;
     #[test]
     fn validates_json_and_size_not_word_count() {
-        assert!(queries("ORS 물").is_empty());
+        assert!(queries("ORS water").is_empty());
         assert_eq!(
-            queries(r#"{"queries":["ORS 봉지 물 한 컵"]}"#),
-            vec!["ORS 봉지 물 한 컵"]
+            queries(r#"{"queries":["ORS sachet in a cup of water"]}"#),
+            vec!["ORS sachet in a cup of water"]
         );
-        assert!(queries(&json!({"queries":["가".repeat(257)]}).to_string()).is_empty());
+        assert!(queries(&json!({"queries":["a".repeat(257)]}).to_string()).is_empty());
     }
     #[test]
     fn normalizes_and_deduplicates() {
         assert_eq!(
-            queries(r#"{"queries":["**ORS** + 물","ORS 물"]}"#),
-            vec!["ORS 물"]
+            queries(r#"{"queries":["**ORS** + water","ORS water"]}"#),
+            vec!["ORS water"]
         );
     }
     #[test]
     fn bounded_relaxation() {
-        assert_eq!(relaxed("ORS 희석"), vec!["ORS", "희석"]);
+        assert_eq!(relaxed("ORS dilution"), vec!["ORS", "dilution"]);
         assert!(relaxed("ORS").is_empty());
     }
     #[test]
     fn ranks_title_above_body() {
-        let qs = vec!["화학 경보".into()];
+        let qs = vec!["chemical alert".into()];
         assert!(
-            relevance(&json!({"title":"화학 경보","body":""}), &qs)
-                > relevance(&json!({"title":"기타","body":"화학 경보"}), &qs)
-        );
-    }
-}
-
-#[cfg(test)]
-mod integration {
-    #[test]
-    #[ignore = "requires the fixed local corpus and compiled app"]
-    fn empty_and_query_recovers_with_single_term() {
-        use std::process::Command;
-        let search = |query: &str| {
-            let root = env!("CARGO_MANIFEST_DIR");
-            let o = Command::new(format!("{root}/target/release/global-sos-atlas-kit"))
-                .current_dir(root)
-                .args(["--dump", "--query", query])
-                .output()
-                .unwrap();
-            assert!(o.status.success());
-            serde_json::from_slice::<Vec<serde_json::Value>>(&o.stdout)
-                .unwrap()
-                .len()
-        };
-        let q = "ORS zzznomatch";
-        assert_eq!(search(q), 0);
-        let terms = super::relaxed(q);
-        assert_eq!(terms.len(), 2);
-        let hits: Vec<_> = terms.iter().map(|q| search(q)).collect();
-        assert!(hits[0] > 0);
-        assert_eq!(hits[1], 0);
-        println!(
-            "empty AND query -> bounded term retries: {:?}, hits {:?}",
-            terms, hits
+            relevance(&json!({"title":"Chemical alert","body":""}), &qs)
+                > relevance(&json!({"title":"Other","body":"Chemical alert"}), &qs)
         );
     }
 }

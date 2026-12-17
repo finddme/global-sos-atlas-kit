@@ -1,36 +1,136 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Bounded explicit W × hours arithmetic, not a free-form expression evaluator.
-//! Only used alongside the reviewed energy document; no medical dosing.
+//! Only used alongside the reviewed power documents; no medical dosing.
+
+/// Nominal lithium cell voltage that converts a power bank's mAh rating to Wh.
+const CELL_VOLTS: f64 = 3.7;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Unit {
+    W,
+    Wh,
+    Hours,
+    MilliampHours,
+}
+
+/// The kit's own arithmetic for a question that states loads and hours,
+/// e.g. "a 10 W lamp for 5 hours from a 20000 mAh power bank".
 pub fn calculate(question: &str) -> Option<String> {
     let q = question.to_lowercase();
-    let daily = ["하루", "매일", "일일"].iter().any(|s| q.contains(s));
-    let hours = ["몇 시간", "몇시간", "사용 시간", "사용시간"]
-        .iter()
-        .any(|s| q.contains(s));
-    if (!daily && !hours)
-        || [
-            "약",
-            "복용",
-            "용량을",
-            "모르",
-            "불명",
-            "제외",
-            "빼고",
-            "아니",
-            "명목",
-            "kwh",
-            "kw",
-            "mw",
-            "~",
-            "∼",
-        ]
-        .iter()
-        .any(|s| q.contains(s))
+    let words = crate::text::words(&q);
+    if [
+        "dose",
+        "doses",
+        "dosage",
+        "mg",
+        "ml",
+        "medicine",
+        "medication",
+    ]
+    .iter()
+    .any(|w| words.iter().any(|x| x == w))
+        || q.contains('~')
+        || q.contains('∼')
     {
         return None;
     }
+    let tokens = tokens(&q)?;
+    let capacity = |t: &(f64, Unit, usize)| match t.1 {
+        Unit::Wh => Some((t.0, format!("{} Wh", t.0))),
+        Unit::MilliampHours => {
+            let wh = t.0 * CELL_VOLTS / 1000.0;
+            Some((
+                wh,
+                format!(
+                    "{} mAh × {CELL_VOLTS} V ÷ 1000 = {} Wh (rated at the {CELL_VOLTS} V cell voltage)",
+                    t.0,
+                    round(wh)
+                ),
+            ))
+        }
+        _ => None,
+    };
+    let mut loads = vec![];
+    let mut store = None;
+    let mut n = 0;
+    while n < tokens.len() {
+        match tokens[n].1 {
+            Unit::W => match tokens.get(n + 1) {
+                Some(next) if next.1 == Unit::Hours => {
+                    if next.0 > 24.0 || next.2 - tokens[n].2 > 40 {
+                        return None;
+                    }
+                    loads.push((tokens[n].0, next.0));
+                    n += 2;
+                }
+                // "How long will a 40 W load run from 400 Wh?"
+                _ if tokens.len() == 2 && loads.is_empty() => {
+                    let other = capacity(&tokens[1 - n])?;
+                    let asks_time = q.contains("how long") || q.contains("how many hours");
+                    if !asks_time {
+                        return None;
+                    }
+                    let w = tokens[n].0;
+                    return Some(format!(
+                        "{HEADER}\nStored energy: {}.\n{} Wh ÷ {w} W = about {:.2} hours of run time on paper.\n{ASSUMPTIONS}",
+                        other.1,
+                        round(other.0),
+                        other.0 / w
+                    ));
+                }
+                _ => return None,
+            },
+            Unit::Wh | Unit::MilliampHours => {
+                if store.is_some() {
+                    return None;
+                }
+                store = capacity(&tokens[n]);
+                n += 1;
+            }
+            Unit::Hours => return None,
+        }
+    }
+    if loads.is_empty() || loads.len() > 10 {
+        return None;
+    }
+    let total: f64 = loads.iter().map(|(w, h)| w * h).sum();
+    let mut out = format!("{HEADER}\n");
+    for (w, h) in &loads {
+        out.push_str(&format!("{w} W × {h} hours = {} Wh\n", round(w * h)));
+    }
+    out.push_str(&format!("Total: {} Wh.\n", round(total)));
+    if let Some((wh, line)) = store {
+        out.push_str(&format!("Stored energy: {line}.\n"));
+        out.push_str(&format!(
+            "{} Wh ÷ {} Wh = {:.2} times the total on paper ({}).\n",
+            round(wh),
+            round(total),
+            wh / total,
+            if wh >= total {
+                "enough on paper"
+            } else {
+                "not enough on paper"
+            }
+        ));
+    }
+    out.push_str(ASSUMPTIONS);
+    Some(out)
+}
+
+const HEADER: &str =
+    "Calculated by the kit, not by AI · uses the values you gave, not a measurement";
+const ASSUMPTIONS: &str = "Assumes each load is steady and nothing else is connected. Real output is lower than the rating because of conversion losses, age and cold, so keep a reserve and test it. This does not tell you how long a medical device will keep someone alive.";
+
+fn round(x: f64) -> String {
+    let r = (x * 100.0).round() / 100.0;
+    format!("{r}")
+}
+
+/// Numbers with a unit: W, Wh, kWh, mAh, hours. Anything else with a
+/// number in it (negative values, mW, kW loads, minutes) is refused.
+fn tokens(q: &str) -> Option<Vec<(f64, Unit, usize)>> {
     let chars: Vec<char> = q.chars().collect();
-    let mut tokens = vec![];
+    let mut out = vec![];
     let mut i = 0;
     while i < chars.len() {
         if !chars[i].is_ascii_digit() {
@@ -38,7 +138,7 @@ pub fn calculate(question: &str) -> Option<String> {
             continue;
         }
         let start = i;
-        while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
+        while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == ',') {
             i += 1;
         }
         if start > 0
@@ -49,102 +149,78 @@ pub fn calculate(question: &str) -> Option<String> {
         }
         let number = chars[start..i]
             .iter()
+            .filter(|c| **c != ',')
             .collect::<String>()
+            .trim_end_matches('.')
             .parse::<f64>()
             .ok()?;
         if !number.is_finite() || number <= 0.0 || number > 100000.0 {
             return None;
         }
-        while i < chars.len() && chars[i].is_whitespace() {
+        while i < chars.len() && (chars[i].is_whitespace() || chars[i] == '-') {
             i += 1;
         }
-        let tail = chars[i..].iter().collect::<String>();
-        let (unit, len) = if tail.starts_with("wh") {
-            ("Wh", 2)
-        } else if tail.starts_with('w') {
-            ("W", 1)
-        } else if tail.starts_with("시간") {
-            ("h", 2)
-        } else {
-            return None;
-        };
-        tokens.push((number, unit, start));
-        i += len;
-    }
-    if !daily {
-        if tokens.len() != 2 || !q.contains("실제") {
-            return None;
-        }
-        let wh = tokens.iter().find(|t| t.1 == "Wh")?.0;
-        let w = tokens.iter().find(|t| t.1 == "W")?.0;
-        return Some(format!("Rust 산술 결과 · 사용자가 제시한 값이며 기기 실측 확인은 아님\n실제 공급량 {wh}Wh ÷ 일정 부하 {w}W = 계산상 사용 가능 시간 {:.2}시간.\n가정: 부하는 일정하고 추가 부하는 제외한 산술입니다. 실제 공급량에 이미 반영한 손실은 중복 차감하지 않습니다. 미반영 손실·예비잔량·노후·추위·부하 변화 및 실제 시험시간을 확인해야 하며 의료기기 생명유지 시간이나 안전 잔량을 보장하지 않습니다.",wh/w));
-    }
-    let mut loads = vec![];
-    let mut capacity = None;
-    let mut n = 0;
-    while n < tokens.len() {
-        match tokens[n].1 {
-            "W" => {
-                let next = *tokens.get(n + 1)?;
-                if next.1 != "h" || next.0 > 24.0 || next.2 - tokens[n].2 > 40 {
-                    return None;
-                }
-                loads.push((tokens[n].0, next.0));
-                n += 2;
-            }
-            "Wh" => {
-                if capacity.is_some() || !q.contains("실제") {
-                    return None;
-                }
-                capacity = Some(tokens[n].0);
-                n += 1;
-            }
+        let word: String = chars[i..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .collect();
+        let (unit, value) = match word.as_str() {
+            "w" | "watt" | "watts" => (Unit::W, number),
+            "wh" => (Unit::Wh, number),
+            "kwh" => (Unit::Wh, number * 1000.0),
+            "mah" => (Unit::MilliampHours, number),
+            "h" | "hr" | "hrs" | "hour" | "hours" => (Unit::Hours, number),
             _ => return None,
-        }
+        };
+        out.push((value, unit, start));
+        i += word.len();
     }
-    if loads.is_empty() || loads.len() > 10 {
-        return None;
-    }
-    let total = loads.iter().map(|(w, h)| w * h).sum::<f64>();
-    let mut result =
-        String::from("Rust 산술 결과 · 사용자가 제시한 값이며 기기 실측 확인은 아님\n");
-    for (w, h) in &loads {
-        result.push_str(&format!("{w}W × {h}시간/일 = {}Wh/일\n", w * h));
-    }
-    result.push_str(&format!("하루 합계: {total}Wh/일.\n"));
-    if let Some(wh) = capacity {
-        result.push_str(&format!(
-            "사용자가 제시한 실제 공급량 {wh}Wh ÷ {total}Wh/일 = 계산상 사용 가능 기간 {:.2}일.\n",
-            wh / total
-        ));
-    }
-    result.push_str("가정: 나열한 사용 시간이 하루 기준이고 다른 부하는 포함하지 않은 산술값입니다. 실제 공급량에 이미 반영한 손실은 중복 차감하지 않으며, 미반영 손실·예비잔량·노후·추위·부하 변화와 실제 시험시간을 확인합니다. 의료기기 생명유지 가능 시간이나 안전 잔량을 보장하지 않습니다.");
-    Some(result)
+    Some(out)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn unit_arithmetic_and_explicit_assumptions() {
-        let s=calculate("조명 5W를 4시간, 라디오 2W를 6시간, 노트북 25W를 2시간 쓰면 하루 얼마인가요? 실제 공급량120Wh로 며칠인가요?").unwrap();
-        assert!(s.contains("82Wh/일"));
-        assert!(s.contains("1.46일"));
-        let s = calculate("매일 7W를 3시간 사용하면 하루 얼마인가요? 실제 공급량100Wh").unwrap();
-        assert!(s.contains("21Wh/일"));
-        assert!(s.contains("4.76일"));
+    fn english_power_budget() {
+        let s = calculate("a 10 W lamp for 5 hours from a 20000 mAh power bank").unwrap();
+        assert!(s.contains("10 W × 5 hours = 50 Wh"), "{s}");
+        assert!(s.contains("20000 mAh × 3.7 V ÷ 1000 = 74 Wh"), "{s}");
         assert!(
-            calculate("실제 공급량400Wh, 일정 부하40W라면 몇 시간인가요?")
-                .unwrap()
-                .contains("10.00시간")
+            s.contains("1.48 times") && s.contains("enough on paper"),
+            "{s}"
         );
+    }
+    #[test]
+    fn several_loads_and_run_time() {
+        let s = calculate(
+            "A 5 W light for 4 hours, a 2 W radio for 6 hours and a 25 W laptop for 2 hours: is a 120 Wh battery enough?",
+        )
+        .unwrap();
+        assert!(s.contains("Total: 82 Wh."), "{s}");
+        assert!(s.contains("1.46 times"), "{s}");
+        assert!(
+            calculate("How long will a 40 W fridge run from a 400 Wh battery?")
+                .unwrap()
+                .contains("10.00 hours")
+        );
+        assert!(
+            calculate("How long will a 500 W heater run from a 1 kWh battery?")
+                .unwrap()
+                .contains("2.00 hours")
+        );
+    }
+    #[test]
+    fn refuses_what_it_cannot_calculate() {
         for q in [
-            "하루 5mg을 4시간마다 복용",
-            "하루 5W를 4시간, 명목120Wh",
-            "하루 5W를 25시간",
-            "하루 -5W를 4시간",
-            "하루 5W 제외 4시간",
-            "하루 5W 4분",
-            "하루 5W 4시간 실제120Wh 모르겠어",
+            "5 mg every 4 hours",
+            "a 5 W lamp for 25 hours",
+            "a -5 W lamp for 4 hours",
+            "a 5 W lamp for 4 minutes",
+            "a 2 kW heater for 3 hours",
+            "a 5 W lamp for 4 hours from 100 Wh and 200 Wh",
+            "a 40 W fridge with a 400 Wh battery",
+            "how much water do I need",
         ] {
             assert!(calculate(q).is_none(), "{q}");
         }

@@ -250,145 +250,48 @@ mod tests {
     #[test]
     fn selected_source_companion_is_not_discarded() {
         let passages = vec![
-            json!({"id":"P1","source_id":"a","title":"A","body":"첫 문단"}),
-            json!({"id":"P2","source_id":"b","title":"B","body":"다른 문서"}),
-            json!({"id":"P3","source_id":"a","title":"A","body":"같은 출처의 금지와 예외"}),
+            json!({"id":"P1","source_id":"a","title":"A","body":"First paragraph"}),
+            json!({"id":"P2","source_id":"b","title":"B","body":"Another document"}),
+            json!({"id":"P3","source_id":"a","title":"A","body":"Prohibitions and exceptions from the same source"}),
         ];
         let selected = selected_docs(&passages, &[json!("P1")]);
         assert!(selected[0]["body"]
             .as_str()
             .unwrap()
-            .contains("금지와 예외"));
+            .contains("Prohibitions and exceptions"));
         assert!(selected_docs(&passages, &[]).is_empty());
     }
     #[test]
-    #[ignore = "replay saved 65 query outputs against local corpus; no model"]
-    fn replay_saved_retrieval() {
-        let root = crate::project_root();
-        let baseline = root.join("dev/poc/model-evaluation/runs/2026-11-17-gemma-full-65");
-        let output = std::env::var_os("SOS_RETRIEVAL_REPORT").expect("report path");
-        let (docs, _) = crate::load(&root.join("dev/content-library")).unwrap();
-        let corpus: Vec<_> = docs
-            .iter()
-            .filter(|d| !d.id.starts_with("shelter:"))
-            .map(|d| json!({"id":d.id,"title":d.title,"body":d.body,"original_uri":d.original_uri}))
-            .collect();
-        let gold = std::fs::read_to_string(baseline.join("gold.jsonl")).unwrap();
-        let mut report = vec![];
-        for line in gold.lines() {
-            let g: Value = serde_json::from_str(line).unwrap();
-            let id = g["id"].as_str().unwrap();
-            let dir = baseline.join("trace").join(id);
-            let query_file = std::fs::read_dir(&dir).ok().and_then(|files| {
-                files
-                    .filter_map(Result::ok)
-                    .map(|e| e.path())
-                    .find(|p| p.to_string_lossy().ends_with("-query.json"))
-            });
-            let Some(file) = query_file else { continue };
-            let query: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-            let q = g["question"].as_str().unwrap();
-            let found = crate::search_processing::search(&query["result"].to_string(), q, |s| {
-                let terms: Vec<_> = s.split_whitespace().map(str::to_lowercase).collect();
-                Ok(corpus
-                    .iter()
-                    .filter(|d| {
-                        let hay = format!(
-                            "{} {}",
-                            d["title"].as_str().unwrap(),
-                            d["body"].as_str().unwrap()
-                        )
-                        .to_lowercase();
-                        terms.iter().all(|t| hay.contains(t))
-                    })
-                    .cloned()
-                    .collect())
-            })
-            .unwrap();
-            let p = passages(&found.candidates, q, &found.queries);
-            let joined = p
-                .iter()
-                .filter_map(|d| d["body"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            let read_stage = |stage: &str| -> Value {
-                let path = std::fs::read_dir(&dir)
-                    .unwrap()
-                    .filter_map(Result::ok)
-                    .map(|e| e.path())
-                    .find(|p| p.to_string_lossy().ends_with(&format!("-{stage}.json")))
-                    .unwrap();
-                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
-            };
-            let selection = read_stage("select");
-            let mut chosen =
-                selected_docs(&p, selection["result"]["selected_ids"].as_array().unwrap());
-            complete_context(&mut chosen, &found.candidates, q);
-            let chosen_text = chosen
-                .iter()
-                .filter_map(|d| d["body"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let baseline_input = read_stage("answer")["user"].as_str().unwrap().to_owned();
-            let mut old_hit = 0;
-            let mut new_hit = 0;
-            let mut hit = 0;
-            let mut total = 0;
-            for e in g["evidence"].as_array().unwrap() {
-                if let Some(quote) = e["quote"].as_str() {
-                    for line in quote
-                        .lines()
-                        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-                    {
-                        total += 1;
-                        if joined.contains(line) {
-                            hit += 1;
-                        }
-                        if baseline_input.contains(line) {
-                            old_hit += 1;
-                        }
-                        if chosen_text.contains(line) {
-                            new_hit += 1;
-                        }
-                    }
-                }
-            }
-            report.push(json!({"id":id,"gold_lines_present":hit,"gold_lines_total":total,"answer_gold_before":old_hit,"answer_gold_after":new_hit,"chosen":chosen,"passages":p,"document_ids":found.candidates.iter().map(|d|d["id"].clone()).collect::<Vec<_>>()}));
-        }
-        assert_eq!(report.len(), 63);
-        std::fs::write(output, serde_json::to_string_pretty(&report).unwrap()).unwrap();
-    }
-    #[test]
     fn title_match_keeps_checklist_and_following_exception_in_same_section() {
-        let d = json!({"id":"kit","title":"필수품","body":"# 필수품\n\n## 준비\n\n준비 안내입니다.\n\n- 물\n- 음식\n- 개인 약\n\n다만 개인 상태에 맞게 구성합니다.\n\n## 출처\n\n기록"});
-        let p = passages(&[d], "필수품", &[]);
-        assert!(p[0]["body"].as_str().unwrap().contains("- 물"));
+        let d = json!({"id":"kit","title":"Supplies","body":"# Supplies\n\n## Getting ready\n\nHow to get ready.\n\n- Water\n- Food\n- Your medicines\n\nBut adjust the kit to your own needs.\n\n## Source\n\nRecord"});
+        let p = passages(&[d], "Supplies", &[]);
+        assert!(p[0]["body"].as_str().unwrap().contains("- Water"));
         assert!(p.iter().any(|v| {
             let b = v["body"].as_str().unwrap();
-            b.contains("- 물") && b.contains("다만 개인 상태")
+            b.contains("- Water") && b.contains("But adjust the kit")
         }));
     }
     #[test]
     fn isolates_question_paragraph_without_cutting_conditions() {
         let docs = vec![
-            json!({"id":"a","title":"정전 안내","body":"## 냉장고\n\n냉장고 문은 닫습니다. 시간은 보장이 아니므로 온도도 확인합니다.\n\n## 태양광\n\n태양광의 계통 연결은 전문가가 확인합니다."}),
+            json!({"id":"a","title":"Power cuts","body":"## Fridge\n\nKeep the fridge door closed. The time is not a guarantee, so also check the temperature.\n\n## Solar\n\nAn electrician checks how solar panels connect to the grid."}),
         ];
-        let p = passages(&docs, "냉장고 문을 열어도 되나요?", &["냉장고".into()]);
+        let p = passages(&docs, "Can I open the fridge door?", &["fridge".into()]);
         assert_eq!(p.len(), 1);
-        assert!(p[0]["body"].as_str().unwrap().contains("보장이 아니므로"));
-        assert!(!p[0]["body"].as_str().unwrap().contains("전문가"));
+        assert!(p[0]["body"].as_str().unwrap().contains("not a guarantee"));
+        assert!(!p[0]["body"].as_str().unwrap().contains("electrician"));
         let selected = selected_docs(&p, &[json!("P1")]);
         assert_eq!(selected[0]["id"], "a");
     }
     #[test]
     fn unrelated_and_oversized_blocks_are_not_silently_truncated() {
         assert!(passages(
-            &[json!({"id":"x","body":"냉장고".repeat(900)})],
-            "냉장고",
+            &[json!({"id":"x","body":"fridge ".repeat(900)})],
+            "fridge",
             &[]
         )
         .is_empty());
-        assert!(passages(&[json!({"id":"x","body":"다른 내용"})], "냉장고", &[]).is_empty());
+        assert!(passages(&[json!({"id":"x","body":"Something else"})], "fridge", &[]).is_empty());
     }
     #[test]
     fn reranker_cannot_drop_both_top_passages_or_override_empty_selection() {

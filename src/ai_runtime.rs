@@ -150,8 +150,7 @@ fn too_low_memory_text(kib: u64) -> String {
 impl Controller {
     /// `root` is the data folder that holds assets.json, content-library,
     /// models and runtime (see `layout`).
-    pub fn new(root: PathBuf, mut corpus: Vec<Value>) -> Self {
-        crate::evidence_bundles::attach(&root, &mut corpus);
+    pub fn new(root: PathBuf, corpus: Vec<Value>) -> Self {
         let unavailable = crate::layout::ai_unavailable_reason(&root);
         let status = match &unavailable {
             Some(reason) => Update::new("UNAVAILABLE", reason.clone()),
@@ -1292,21 +1291,6 @@ fn answer(
     if q.trim().is_empty() || q.chars().count() > 2000 {
         return Err(fail(Code::Budget, "질문은 1~2000자 범위로 입력하세요."));
     }
-    if let Some(reply) = named_facility_reply(corpus, q) {
-        return Ok(reply);
-    }
-    if let Some((text, guide)) = crate::topic_hints::app_feature_reply(q) {
-        let sources = if corpus.iter().any(|d| d["id"] == guide) {
-            vec![guide.to_owned()]
-        } else {
-            vec![]
-        };
-        return Ok(Update {
-            phase: "READY".into(),
-            text,
-            sources,
-        });
-    }
     if ai_policy::needs_live_status(q) {
         return Err(fail(Code::Freshness,"오프라인 자료로 현재·미래의 운영·통행·경보 상태를 확인할 수 없습니다. 저장된 안내나 등록 상태는 실시간 확인이 아닙니다. 현재 현장 안내와 담당 기관의 확인이 필요합니다."));
     }
@@ -1323,12 +1307,10 @@ fn answer(
         Err(e) => return Err(e),
     };
     let hints = crate::topic_hints::hints(q);
-    let mut found = search_processing::search_with_hints(&query.to_string(), q, &hints, |query| {
+    let found = search_processing::search_with_hints(&query.to_string(), q, &hints, |query| {
         let terms: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
         Ok(corpus
             .iter()
-            // Structured facility rows use exact-name lookup, never crowd out manuals.
-            .filter(|d| !d["id"].as_str().unwrap_or("").starts_with("shelter:"))
             .filter(|d| {
                 let hay = format!(
                     "{} {}",
@@ -1341,26 +1323,6 @@ fn answer(
             .cloned()
             .collect())
     })?;
-    // Field manuals yield to civilian guidance unless the question is about
-    // the field (they answered "what goes in a go-bag" with a combat kit).
-    if !crate::topic_hints::wants_field_manual(q) {
-        let civilian = found
-            .candidates
-            .iter()
-            .filter(|d| !crate::topic_hints::is_field_manual(d["id"].as_str().unwrap_or("")))
-            .count();
-        if civilian >= 2 {
-            found
-                .candidates
-                .retain(|d| !crate::topic_hints::is_field_manual(d["id"].as_str().unwrap_or("")));
-        }
-    }
-    let bundles = crate::evidence_bundles::for_question(corpus, q);
-    for bundle in &bundles {
-        if !found.candidates.iter().any(|d| d["id"] == bundle["id"]) {
-            found.candidates.push(bundle.clone());
-        }
-    }
     *client.candidates.borrow_mut() = found.candidates.clone();
     if found.candidates.is_empty() {
         return Err(fail(
@@ -1404,14 +1366,16 @@ fn answer(
         .ok_or("Invalid selected IDs")?;
     let mut selected_owned = crate::grounding::selected_docs(&passages, ids);
     crate::grounding::complete_context(&mut selected_owned, &found.candidates, q);
-    selected_owned = crate::evidence_bundles::merge(selected_owned, bundles, q);
     if selected_owned.is_empty() {
         return Err(fail(
             Code::NoEvidence,
             "직접 답할 근거가 선택되지 않았습니다.",
         ));
     }
-    let calculation = if selected_owned.iter().any(|d| d["id"] == "au-batteries") {
+    let calculation = if selected_owned
+        .iter()
+        .any(|d| POWER_DOCUMENTS.iter().any(|id| d["id"] == *id))
+    {
         crate::energy_calc::calculate(q)
     } else {
         None
@@ -1453,9 +1417,12 @@ fn answer(
             usable.push(d);
         }
     }
-    if usable.is_empty() {
-        return Err(fail(Code::NoEvidence, "읽을 수 있는 근거 본문이 없습니다."));
-    }
+    ai_policy::require_evidence(
+        &usable
+            .iter()
+            .map(|d| d["body"].as_str().unwrap_or(""))
+            .collect::<Vec<_>>(),
+    )?;
     let _ = updates.send(Update::new(
         "ANSWERING",
         "근거에서 답변 생성 중… [p] AI OFF로 취소할 수 있습니다.\n\n※ 이 AI는 인터넷 없이 PC에서 동작하는 소형 모델로, 대형 AI 모델보다 느리고 답변이 안정적이지 않을 수 있습니다. 답변창 하단의 [근거 원문 보기]로 원문을 확인해 주세요. ※",
@@ -1520,11 +1487,6 @@ fn answer(
     })?;
     // These are the actual inputs, not model-invented citations or an assertion
     // that each generated sentence has been independently verified.
-    let text = if selected_owned.iter().any(|d| d["mandatory"] == true) {
-        crate::evidence_bundles::neutralize_prohibition_labels(&text)
-    } else {
-        text
-    };
     let sources: Vec<String> = allowed
         .iter()
         .filter_map(Value::as_str)
@@ -1539,10 +1501,12 @@ fn answer(
         })
         .collect();
     let scope = source_scopes(&usable);
-    let required = crate::evidence_bundles::required_display(&usable);
     let arithmetic = calculation.map(|s| format!("\n\n{s}")).unwrap_or_default();
-    Ok(Update{phase:"READY".into(),text:format!("AI 생성 답변 · 원문 대조 필요\n질문: {q}\n\n{scope}{text}{arithmetic}\n\n{required}근거 자료 · 아래 [근거 원문 보기]를 누르면 왼쪽에서 원문을 [1] [2] … 순서로 볼 수 있습니다. 조건과 대상은 원문에서 확인하세요.\n{}",labels.join("\n")),sources})
+    Ok(Update{phase:"READY".into(),text:format!("AI 생성 답변 · 원문 대조 필요\n질문: {q}\n\n{scope}{text}{arithmetic}\n\n근거 자료 · 아래 [근거 원문 보기]를 누르면 왼쪽에서 원문을 [1] [2] … 순서로 볼 수 있습니다. 조건과 대상은 원문에서 확인하세요.\n{}",labels.join("\n")),sources})
 }
+
+/// Documents about stored energy; the kit's W × hours arithmetic goes with them.
+const POWER_DOCUMENTS: [&str; 4] = ["au-batteries", "au-v2x", "nema-power", "uk-power"];
 
 fn repair_limit(reserved: usize, input_tokens: usize) -> Result<usize> {
     let remaining = 4000usize.saturating_sub(reserved).min(2080);
@@ -1810,7 +1774,6 @@ mod tests {
         let (docs, _) = crate::load(&root.join("dev/content-library")).unwrap();
         let corpus = docs
             .iter()
-            .filter(|d| !d.id.starts_with("shelter:"))
             .map(|d| json!({"id":d.id,"title":d.title,"body":d.body,"original_uri":d.original_uri}))
             .collect();
         drop(docs);
@@ -1978,7 +1941,6 @@ mod length_limit_tests {
         let (docs, _) = crate::load(&root.join("dev/content-library")).unwrap();
         let corpus = docs
             .iter()
-            .filter(|d| !d.id.starts_with("shelter:"))
             .map(|d| json!({"id":d.id,"title":d.title,"body":d.body,"original_uri":d.original_uri}))
             .collect();
         drop(docs);
@@ -2246,7 +2208,6 @@ fn fallback(corpus: &[Value], q: &str, error: &ai_policy::Failure) -> Update {
     let qs = agentic_policy::queries(&queries.to_string());
     let mut candidates: Vec<_> = corpus
         .iter()
-        .filter(|d| !d["id"].as_str().unwrap_or("").starts_with("shelter:"))
         .map(|d| (agentic_policy::relevance(d, &qs), d))
         .filter(|(score, _)| *score > 0)
         .collect();
@@ -2322,60 +2283,6 @@ fn failure_update(
     update
 }
 
-// Preserve source field identities, timestamps and unknowns without asking an LLM
-// to invent or reformat a facility record. Duplicate names remain distinct.
-fn named_facility_reply(corpus: &[Value], q: &str) -> Option<Update> {
-    if ![
-        "주소",
-        "갱신",
-        "수정",
-        "운영",
-        "급수",
-        "개방",
-        "연락처",
-        "전화",
-        "병상",
-    ]
-    .iter()
-    .any(|term| q.contains(term))
-    {
-        return None;
-    }
-    let matches: Vec<_> = corpus
-        .iter()
-        .filter(|d| {
-            if !d["id"].as_str().unwrap_or("").starts_with("shelter:") {
-                return false;
-            }
-            let name = d["body"]
-                .as_str()
-                .unwrap_or("")
-                .lines()
-                .find_map(|line| line.strip_prefix("시설명: "))
-                .unwrap_or("")
-                .trim();
-            name.chars().count() >= 3 && q.contains(name)
-        })
-        .collect();
-    if matches.is_empty() {
-        return None;
-    }
-    let body = matches
-        .iter()
-        .take(3)
-        .map(|d| {
-            format!(
-                "{}\n{}",
-                d["title"].as_str().unwrap_or(""),
-                d["body"].as_str().unwrap_or("")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    Some(Update { phase: "READY".into(),
-        sources: matches.iter().take(3).filter_map(|d|d["id"].as_str().map(str::to_owned)).collect(),
-        text: format!("시설 원자료 조회 · AI 생성 아님\n이름 일치 {}건 중 최대 3건 표시. 같은 이름의 다른 시설일 수 있으므로 주소를 확인하세요.\n현재 운영·급수·병상·통행은 확인할 수 없습니다. 원자료 미기재 항목은 추정하지 않습니다.\n\n{body}", matches.len()) })
-}
 fn escape_data(s: &str) -> String {
     s.replace("<|", "＜｜")
         .replace("|>", "｜＞")
@@ -2709,9 +2616,9 @@ mod offline_boundary_test {
         };
         let (tx, _rx) = mpsc::channel();
         for q in [
-            "내일 서울의 모든 급수시설이 운영 중인지 확인해줘.",
-            "현재 대피소가 열려 있나요?",
-            "오늘 도로 통행 가능한지?",
+            "Check whether every water station in the city is open tomorrow.",
+            "Is the shelter open now?",
+            "Is the road passable today?",
         ] {
             assert_eq!(answer(&c, &[], q, &tx).unwrap_err().code, Code::Freshness);
             assert_eq!(c.budget.borrow().as_ref().unwrap().calls, 0);
@@ -2891,7 +2798,6 @@ mod active_cancel_regression {
         let (docs, _) = crate::load(&root.join("dev/content-library")).unwrap();
         let corpus = docs
             .iter()
-            .filter(|d| !d.id.starts_with("shelter:"))
             .map(|d| json!({"id":d.id,"title":d.title,"body":d.body,"original_uri":d.original_uri}))
             .collect();
         drop(docs);

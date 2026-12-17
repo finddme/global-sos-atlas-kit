@@ -37,7 +37,6 @@ mod ai_stream;
 mod clipboard;
 mod console_width;
 mod energy_calc;
-mod evidence_bundles;
 mod grounding;
 mod layout;
 mod library;
