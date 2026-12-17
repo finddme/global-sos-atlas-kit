@@ -325,6 +325,20 @@ pub fn answer_check(text: &str, evidence: &str) -> Result<()> {
     Ok(())
 }
 
+/// `answer_check`, and for answers based on unadapted NHS copies
+/// (`kit_documents`), no mention of the NHS: an AI answer adapts the text, so
+/// it must not present the NHS as its source (NHS website terms 3.6).
+pub fn grounded_check(text: &str, evidence: &str, kit_documents: bool) -> Result<()> {
+    answer_check(text, evidence)?;
+    if kit_documents && crate::text::words(text).iter().any(|w| w == "nhs") {
+        return Err(fail(
+            Code::UnsupportedClaim,
+            "The answer names the NHS. Answers based on kit documents must not name a publisher as the source.",
+        ));
+    }
+    Ok(())
+}
+
 /// Phrases that turn a condition into an exclusive or absolute rule.
 const EXCLUSIVE: [&str; 6] = [
     "only if",
@@ -482,6 +496,26 @@ mod tests {
         assert_eq!(e.detail, crate::agent_prompts::NO_SOURCE);
         assert!(require_evidence(&["  "]).is_err());
         assert!(require_evidence(&["Boil for 1 minute."]).is_ok());
+    }
+    #[test]
+    fn kit_document_answers_cannot_name_the_nhs() {
+        let evidence = "Cool the burn for 20 minutes.";
+        assert_eq!(
+            grounded_check(
+                "The NHS says: cool the burn for 20 minutes.",
+                evidence,
+                true
+            )
+            .unwrap_err()
+            .code,
+            Code::UnsupportedClaim
+        );
+        assert!(
+            grounded_check("See nhs.uk. Cool the burn for 20 minutes.", evidence, true).is_err()
+        );
+        assert!(grounded_check("Cool the burn for 20 minutes.", evidence, true).is_ok());
+        assert!(grounded_check("Call NHS 111.", "Call NHS 111.", false).is_ok());
+        assert!(grounded_check("Boil for 10 minutes.", "Boil for 1 minute.", false).is_err());
     }
     #[test]
     fn stop_reasons_and_truncation() {

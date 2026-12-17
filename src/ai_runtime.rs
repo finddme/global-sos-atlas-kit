@@ -1481,7 +1481,8 @@ fn answer(
         &redact_question_numbers(q, &grounds),
         calculation.as_deref(),
     );
-    let text = checked_answer_with_one_repair(text, &grounds, |failure| {
+    let kit_documents = usable.iter().any(|d| d["kit_document"] == true);
+    let text = checked_answer_with_one_repair(text, &grounds, kit_documents, |failure| {
         if client
             .budget
             .borrow()
@@ -1530,7 +1531,12 @@ fn answer(
         .enumerate()
         .map(|(i, id)| {
             let d = usable.iter().find(|d| d["id"] == *id).unwrap();
-            format!("[{}] {}", i + 1, d["title"].as_str().unwrap())
+            let title = d["title"].as_str().unwrap();
+            if d["kit_document"] == true {
+                format!("[{}] Kit document: {title}", i + 1)
+            } else {
+                format!("[{}] {title}", i + 1)
+            }
         })
         .collect();
     let scope = source_scopes(&usable);
@@ -1647,13 +1653,14 @@ mod premise_repair_tests {
 fn checked_answer_with_one_repair(
     text: &str,
     evidence: &str,
+    kit_documents: bool,
     repair: impl FnOnce(&ai_policy::Failure) -> Result<String>,
 ) -> Result<String> {
-    match ai_policy::answer_check(text, evidence) {
+    match ai_policy::grounded_check(text, evidence, kit_documents) {
         Ok(()) => Ok(text.to_owned()),
         Err(error) if error.code == Code::UnsupportedClaim => {
             let repaired = repair(&error)?;
-            ai_policy::answer_check(&repaired, evidence)?;
+            ai_policy::grounded_check(&repaired, evidence, kit_documents)?;
             Ok(repaired)
         }
         Err(error) => Err(error),
@@ -1695,22 +1702,25 @@ mod tests {
         let result = checked_answer_with_one_repair(
             "6시간은 허용되지 않습니다.",
             "4시간과 2시간을 더하지 않습니다.",
+            false,
             |_| Ok("4시간과 2시간을 더해 허용 시간을 늘리지 않습니다.".into()),
         )
         .unwrap();
         assert!(!result.contains('6'));
         assert_eq!(
-            checked_answer_with_one_repair("6시간", "4시간", |_| Ok("8시간".into()))
+            checked_answer_with_one_repair("6시간", "4시간", false, |_| Ok("8시간".into()))
                 .unwrap_err()
                 .code,
             Code::UnsupportedClaim
         );
-        assert!(checked_answer_with_one_repair("4시간", "4시간", |_| panic!(
-            "No retry for valid answer"
-        ))
-        .is_ok());
+        assert!(
+            checked_answer_with_one_repair("4시간", "4시간", false, |_| panic!(
+                "No retry for valid answer"
+            ))
+            .is_ok()
+        );
         assert_eq!(
-            checked_answer_with_one_repair("<|assistant|>", "", |_| panic!(
+            checked_answer_with_one_repair("<|assistant|>", "", false, |_| panic!(
                 "No retry for protocol errors"
             ))
             .unwrap_err()
@@ -1718,7 +1728,7 @@ mod tests {
             Code::Protocol
         );
         assert_eq!(
-            checked_answer_with_one_repair("6시간", "4시간", |_| Err(fail(
+            checked_answer_with_one_repair("6시간", "4시간", false, |_| Err(fail(
                 Code::Cancelled,
                 "cancelled"
             )))
@@ -3126,6 +3136,15 @@ mod language_flow_tests {
         english_answers: &[&str],
         q: &str,
     ) -> (Result<Update>, Vec<(String, Value)>) {
+        ask_with(corpus(), completions, english_answers, q)
+    }
+
+    fn ask_with(
+        corpus: Vec<Value>,
+        completions: Vec<&'static str>,
+        english_answers: &[&str],
+        q: &str,
+    ) -> (Result<Update>, Vec<(String, Value)>) {
         let (url, log) = fake_server(completions);
         let dir = std::env::temp_dir().join(format!(
             "gsak-lang-{}-{}",
@@ -3146,7 +3165,7 @@ mod language_flow_tests {
             language: RefCell::new("English".into()),
         };
         let (tx, _rx) = mpsc::channel();
-        let result = answer(&client, &corpus(), q, &tx);
+        let result = answer(&client, &corpus, q, &tx);
         let requests = log.lock().unwrap().clone();
         (result, requests)
     }
@@ -3239,5 +3258,57 @@ mod language_flow_tests {
         assert!(systems
             .iter()
             .all(|s| s.contains("Write the answer in English.")));
+    }
+
+    #[test]
+    fn nhs_sources_are_shown_as_kit_documents() {
+        let nhs = vec![
+            json!({"id":"nhs-burns","title":"Burns and scalds","kit_document":true,
+            "original_uri":"https://www.nhs.uk/conditions/burns-and-scalds/",
+            "body":"## Treat a burn\n\nCool the burn with cool running water for 20 minutes."}),
+        ];
+        let (result, requests) = ask_with(
+            nhs,
+            vec![
+                r#"{"language":"English","queries":["burn"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nThe NHS says: cool the burn with cool running water for 20 minutes.",
+                "<|channel>thought\nok\n<channel|>\nCool the burn with cool running water for 20 minutes.",
+            ],
+            &[],
+            "How do I treat a burn?",
+        );
+        let update = result.unwrap();
+        assert!(
+            update.text.contains("[1] Kit document: Burns and scalds"),
+            "{}",
+            update.text
+        );
+        assert!(
+            !update.text.contains("NHS") && !update.text.contains("nhs.uk"),
+            "{}",
+            update.text
+        );
+        let completions = requests.iter().filter(|(p, _)| p == "/completion").count();
+        assert_eq!(
+            completions, 4,
+            "the answer naming the NHS is rewritten once"
+        );
+
+        let (result, _) = ask(
+            vec![
+                r#"{"language":"English","queries":["boil water"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nBoil water for 1 minute.",
+            ],
+            &[],
+            "How long do I boil water?",
+        );
+        let text = result.unwrap().text;
+        assert!(
+            text.contains("[1] Stay safe during a Boil Water notice"),
+            "{text}"
+        );
+        assert!(!text.contains("Kit document"), "{text}");
     }
 }

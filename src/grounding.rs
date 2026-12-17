@@ -82,7 +82,7 @@ pub fn passages(docs: &[Value], question: &str, queries: &[String]) -> Vec<Value
             } else {
                 format!("{heading}\n\n{block}")
             };
-            ranked.push((score,doc_index,index,json!({"source_id":doc["id"],"title":doc["title"],"body":text,"original_uri":doc["original_uri"]})));
+            ranked.push((score,doc_index,index,json!({"source_id":doc["id"],"title":doc["title"],"body":text,"original_uri":doc["original_uri"],"kit_document":doc["kit_document"]})));
         }
     }
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -144,7 +144,7 @@ pub fn selected_docs(passages: &[Value], ids: &[Value]) -> Vec<Value> {
             let old = d["body"].as_str().unwrap();
             d["body"] = json!(format!("{old}\n\n{}", p["body"].as_str().unwrap()));
         } else {
-            out.push(json!({"id":id,"title":p["title"],"body":p["body"],"original_uri":p["original_uri"]}));
+            out.push(json!({"id":id,"title":p["title"],"body":p["body"],"original_uri":p["original_uri"],"kit_document":p["kit_document"]}));
         }
     }
     out

@@ -1849,8 +1849,20 @@ fn narrow_for_console(docs: &mut [Doc]) {
         }
     }
 }
+/// Documents the AI may use. `kit_document` marks unadapted NHS copies: an
+/// AI answer is an adaptation, so it shows them as kit documents and never
+/// names the NHS (NHS website terms 3.6).
 fn ai_corpus(docs: &[Doc]) -> Vec<serde_json::Value> {
-    docs.iter().map(|d| serde_json::json!({"id":d.id,"title":d.title,"body":d.body,"original_uri":d.original_uri})).collect()
+    docs.iter()
+        .map(|d| {
+            let record: serde_json::Value = serde_json::from_str(&d.record).unwrap_or_default();
+            let kit_document = record["license"]
+                .as_str()
+                .is_some_and(|l| l.contains("NHS terms"));
+            serde_json::json!({"id":d.id,"title":d.title,"body":d.body,
+                "original_uri":d.original_uri,"kit_document":kit_document})
+        })
+        .collect()
 }
 /// `s`: the first press gathers every linked source into one scrollable view
 /// in the left pane; later presses jump to the next source in it.
@@ -2866,6 +2878,17 @@ mod tests {
             spread: 0,
             original_path: PathBuf::new(),
         }
+    }
+
+    #[test]
+    fn ai_corpus_marks_nhs_documents_as_kit_documents() {
+        let mut nhs = doc("Burns and scalds", "First aid", "Cool the burn.");
+        nhs.record = r#"{"license":"OGL-3.0 + NHS terms 3.6(a)"}"#.into();
+        let mut ukhsa = doc("Keeping warm", "Shelter", "Wear layers.");
+        ukhsa.record = r#"{"license":"OGL-3.0","rights":{"basis":"not NHS terms"}}"#.into();
+        let corpus = ai_corpus(&[nhs, ukhsa]);
+        assert_eq!(corpus[0]["kit_document"], true);
+        assert_eq!(corpus[1]["kit_document"], false);
     }
 
     #[test]
