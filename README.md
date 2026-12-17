@@ -2,7 +2,7 @@
 
 A portable app for looking up disaster and survival knowledge on a PC when the internet is down. Copy the folder to a USB stick or any drive and run it without installing anything. It is the worldwide edition of [Korea SOS Atlas Kit](https://github.com/finddme/korea-sos-atlas-kit) <!-- name-gate:allow -->.
 
-> **In development — there is no release yet.** The app builds and runs, but it ships no documents, no country maps and no AI yet. See [What works today](#what-works-today).
+> **In development — there is no release yet.** The app builds and runs, but it ships no documents and no AI yet. See [What works today](#what-works-today).
 
 This is not a rescue service. If official guidance is available, follow it first.
 
@@ -18,9 +18,17 @@ This is not a rescue service. If official guidance is available, follow it first
 |---|---|
 | App (terminal UI, search, reading, status screen) | Works, in English |
 | Documents | None yet. Sources are being reviewed one topic at a time |
-| Maps | The viewer is included with its world base map. Country installation is not built yet |
+| Maps | Works. The viewer comes with the world base map; country maps are installed from the map window (see [Maps](#maps)) |
 | AI | Off in this build. Its prompts and safety policy are being rewritten in English |
 | Shelters, water points and medical facilities | Not part of this edition |
+
+## Maps
+
+Press `4` to open the map. Before you lose your connection, click **Download Maps** at the top right, then click each country or region you need. Large countries are split into regions. Click an installed one to delete it.
+
+The map files are unmodified Organic Maps files (edition `261110`), hosted on this repository's releases [`maps-261110-a`](https://github.com/finddme/global-sos-atlas-kit/releases/tag/maps-261110-a) (names A–M) and [`maps-261110-b`](https://github.com/finddme/global-sos-atlas-kit/releases/tag/maps-261110-b) (N–Z). The viewer downloads only from there and makes no other connection.
+
+No internet on the PC? Download the `.mwm` files on another device into your Downloads folder or next to the kit, then in the app open the Maps category and press `f`. Each file is checked against its SHA-256 before it is installed.
 
 ## Build
 
