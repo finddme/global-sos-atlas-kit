@@ -38,10 +38,27 @@ pub fn query_terms(query: &str) -> Vec<String> {
             .iter()
             .find(|e| w.ends_with(*e) && !w.ends_with("ss") && w.len() >= e.len() + 4)
             .map(|e| w[..w.len() - e.len()].to_string());
-        let t = stem.unwrap_or(w);
+        // "pregnant" and "pregnancy" share no ending the rule above drops.
+        let t = if w.starts_with("pregnan") {
+            "pregnan".to_owned()
+        } else {
+            stem.unwrap_or(w)
+        };
         if !terms.contains(&t) {
             terms.push(t);
         }
     }
     terms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pregnant_and_pregnancy_share_a_term() {
+        for q in ["pregnant", "pregnancy", "pregnancies"] {
+            assert_eq!(query_terms(q), ["pregnan"], "{q}");
+        }
+        assert_eq!(query_terms("bleeding"), ["bleed"]);
+    }
 }
