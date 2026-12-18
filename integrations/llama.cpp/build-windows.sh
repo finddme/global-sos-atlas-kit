@@ -18,7 +18,9 @@ SRC="$TOOLS/src/llama.cpp-b12375"
 COMMIT=9d25e0014c4b4b316873c01f4938c0e3c687287d
 PROJECT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$PROJECT/dev/runtime/llama.cpp-win-x64"
-BUILD="$TOOLS/build/llama.cpp-b12375-win-x64"
+BUILD="$TOOLS/build/gsak-llama.cpp-b12375-win-x64"
+# Source paths compiled into messages (__FILE__) must not name this computer's folders.
+CFLAGS_ALL="-D_WIN32_WINNT=0x0A00 -ffile-prefix-map=$SRC=llama.cpp -ffile-prefix-map=$BUILD=build -ffile-prefix-map=$TOOLS=tools"
 
 [ "$(git -C "$SRC" rev-parse HEAD)" = "$COMMIT" ] || { echo "source is not $COMMIT" >&2; exit 1; }
 export PATH="$MINGW/bin:$PATH"
@@ -34,7 +36,7 @@ export PATH="$MINGW/bin:$PATH"
     -DLLAMA_BUILD_NUMBER=12375 \
     -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
     -DBUILD_SHARED_LIBS=ON -DGGML_CCACHE=OFF \
-    "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=0x0A00" "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=0x0A00" \
+    "-DCMAKE_C_FLAGS=$CFLAGS_ALL" "-DCMAKE_CXX_FLAGS=$CFLAGS_ALL" \
     -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
     -DGGML_OPENMP=ON
 "$CMAKE" --build "$BUILD" -j"$(nproc)" --target llama-server
