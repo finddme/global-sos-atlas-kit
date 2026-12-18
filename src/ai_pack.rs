@@ -470,7 +470,9 @@ pub fn install(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut f = fs::File::open(zip).map_err(|e| format!("Cannot open {name}: {e}"))?;
-        for e in entries(&mut f).map_err(|e| format!("{name}: {e}"))? {
+        for e in entries(&mut f)
+            .map_err(|e| format!("{name} is damaged or incomplete ({e}). Download it again."))?
+        {
             if e.name.ends_with('/') {
                 continue;
             }
@@ -534,7 +536,7 @@ pub fn install(
             if err == "Cancelled" {
                 err
             } else {
-                format!("Unpacking {zip_name} failed: {err}. Download the zip again.")
+                format!("Unpacking {zip_name} failed: {err}. Download it again.")
             }
         })?;
         if let Some(want) = expected.get(rel) {
@@ -769,6 +771,63 @@ mod tests {
         assert!(!data.join(STAGING).exists());
         assert_eq!(crate::layout::ai_files_reason(&data), None);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    /// The two packs of `kit`, with the model "model" and its part "part".
+    fn small_packs(dir: &Path) -> [PathBuf; 2] {
+        let zips = [0, 1].map(|i| dir.join(format!("{}.zip", PACKS[i])));
+        zip(
+            &zips[0],
+            &[
+                ("GlobalSOSAtlasKit/data/models/m-1.gguf", b"model", false),
+                (
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/server",
+                    b"engine",
+                    true,
+                ),
+                (
+                    "GlobalSOSAtlasKit/data/runtime/llama.cpp-x/lib.dll",
+                    b"lib",
+                    true,
+                ),
+            ],
+        );
+        zip(
+            &zips[1],
+            &[("GlobalSOSAtlasKit/data/models/m-2.gguf", b"part", false)],
+        );
+        zips
+    }
+
+    #[test]
+    fn a_damaged_pack_leaves_no_files_and_names_the_file() {
+        let base = tmp("damaged");
+        let data = kit(&base, b"model", b"part", b"engine", b"lib");
+        let zips = small_packs(&base);
+        let whole = fs::read(&zips[0]).unwrap();
+        // Cut short (an interrupted download), then one changed byte.
+        let mut flipped = whole.clone();
+        flipped[30 + "GlobalSOSAtlasKit/data/models/m-1.gguf".len()] ^= 1;
+        for bytes in [&whole[..whole.len() / 2], &flipped] {
+            fs::write(&zips[0], bytes).unwrap();
+            let err = install(&data, &zips, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
+            assert!(err.contains(&format!("{}.zip", PACKS[0])), "{err}");
+            assert!(err.contains("Download it again"), "{err}");
+            assert!(!data.join("models").exists() && !data.join("runtime").exists());
+            assert!(!data.join(STAGING).exists());
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn packs_install_in_a_folder_with_spaces_and_hangul() {
+        let base = tmp("path").join("생존 키트 (USB)"); // gate:allow
+        let data = kit(&base, b"model", b"part", b"engine", b"lib");
+        let zips = small_packs(&base);
+        assert_eq!(find_in(&[base.clone()]), zips.clone().map(Some));
+        install(&data, &zips, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        assert_eq!(crate::layout::ai_files_reason(&data), None);
+        fs::remove_dir_all(base.parent().unwrap()).unwrap();
     }
 
     #[test]

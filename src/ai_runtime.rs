@@ -93,6 +93,7 @@ fn install_offer(
     keep: &mut Option<[PathBuf; 2]>,
 ) -> Update {
     *keep = None;
+    let first_found = found[0].is_some();
     match found {
         [Some(a), Some(b)] => {
             let name = |p: &Path| {
@@ -113,15 +114,7 @@ fn install_offer(
             Update::new("CONFIRM_INSTALL", text)
         }
         [Some(p), None] | [None, Some(p)] => {
-            let have = p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let missing = if have.contains("pack-1") {
-                crate::ai_pack::PACKS[1]
-            } else {
-                crate::ai_pack::PACKS[0]
-            };
+            let missing = crate::ai_pack::PACKS[usize::from(first_found)];
             Update::new(
                 "UNAVAILABLE",
                 format!(
@@ -2667,6 +2660,19 @@ fn fallback_candidates(docs: &[Value], error: &ai_policy::Failure) -> Update {
 #[cfg(test)]
 mod offline_boundary_test {
     use super::*;
+    #[test]
+    fn one_pack_missing_names_the_missing_file() {
+        let offer = |found| install_offer(found, "", &mut None).text;
+        // File names match in any letter case.
+        let first = PathBuf::from("/d/Global-SOS-Atlas-Kit-AI-Pack-1.zip");
+        let second = PathBuf::from("/d/global-sos-atlas-kit-ai-pack-2 (1).zip");
+        assert!(
+            offer([Some(first), None]).contains("Download global-sos-atlas-kit-ai-pack-2.zip too")
+        );
+        assert!(
+            offer([None, Some(second)]).contains("Download global-sos-atlas-kit-ai-pack-1.zip too")
+        );
+    }
     #[test]
     fn no_evidence_text_does_not_claim_the_kit_lacks_it() {
         let text = failure_help(&fail(Code::NoEvidence, ""));
