@@ -54,11 +54,11 @@ pub struct Controller {
 }
 
 /// Available-memory tiers for starting the model (KiB). Qwen3.5 4B Q4_K_M,
-/// measured 2026-12-18 on Linux: the engine's peak resident memory while
-/// answering is 2.98 GiB (the dense model's mapped pages are all read).
-/// To be re-measured on Windows before release. Below the minimum the model
-/// is not started; between minimum and recommended the user decides; while
-/// running, the model is stopped below `MEMORY_RUNTIME_FLOOR_KIB`.
+/// measured 2026-12-18: the engine's peak resident memory while answering is
+/// 2.98 GiB on Linux and 2.92 GiB on Windows (the dense model's mapped pages
+/// are all read). Below the minimum the model is not started; between minimum
+/// and recommended the user decides; while running, the model is stopped
+/// below `MEMORY_RUNTIME_FLOOR_KIB`.
 pub const MEMORY_RECOMMENDED_KIB: u64 = 4608 * 1024;
 pub const MEMORY_MINIMUM_KIB: u64 = 3 * 1024 * 1024;
 const MEMORY_RUNTIME_FLOOR_KIB: u64 = 512 * 1024;
