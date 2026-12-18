@@ -1,6 +1,6 @@
 # Licence scope
 
-Each document's source and terms are shown in the app (`i`, source information) and kept in that document's folder in the release. The conditions of each licence, how they are met, and the list of documents are in [LICENSES/CONTENT.md](LICENSES/CONTENT.md). Original material, edited guidance and the app code can each carry different terms.
+Each document's source and terms are shown in the app (`i`, source information) and kept in that document's folder in the release. The conditions of each licence and how they are met are in [LICENSES/CONTENT.md](LICENSES/CONTENT.md). Original material, edited guidance and the app code can each carry different terms.
 
 The Rust app and the project's own verification code are provided under **AGPL-3.0-only**. The full text is in [LICENSES/AGPL-3.0-only.txt](LICENSES/AGPL-3.0-only.txt).
 
