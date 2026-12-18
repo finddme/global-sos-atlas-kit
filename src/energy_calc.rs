@@ -147,13 +147,23 @@ fn tokens(q: &str) -> Option<Vec<(f64, Unit, usize)>> {
         {
             return None;
         }
-        let number = chars[start..i]
-            .iter()
-            .filter(|c| **c != ',')
-            .collect::<String>()
-            .trim_end_matches('.')
-            .parse::<f64>()
-            .ok()?;
+        let token: String = chars[start..i].iter().collect();
+        let token = token.trim_end_matches(['.', ',']);
+        // A comma is a thousands mark only before exactly three digits; a dot
+        // before exactly three digits may be one too ("20.000"): not guessed.
+        let groups_after = |sep: char| {
+            token
+                .split(sep)
+                .skip(1)
+                .map(|g| g.split(['.', ',']).next().unwrap_or("").len())
+        };
+        if groups_after(',').any(|n| n != 3)
+            || (token.contains(',') && token.contains('.'))
+            || (!token.starts_with("0.") && groups_after('.').any(|n| n == 3))
+        {
+            return None;
+        }
+        let number = token.replace(',', "").parse::<f64>().ok()?;
         if !number.is_finite() || number <= 0.0 || number > 100000.0 {
             return None;
         }
@@ -221,8 +231,15 @@ mod tests {
             "a 5 W lamp for 4 hours from 100 Wh and 200 Wh",
             "a 40 W fridge with a 400 Wh battery",
             "how much water do I need",
+            // Decimal comma or dot as a thousands mark: ambiguous, not guessed.
+            "a 300 W fridge for 6 hours from a 1,5 kWh battery",
+            "a 10 W lamp for 5 hours from a 20.000 mAh power bank",
         ] {
             assert!(calculate(q).is_none(), "{q}");
         }
+        let s = calculate("a 300 W fridge for 6 hours from a 2,000 Wh battery").unwrap();
+        assert!(s.contains("2000 Wh"), "{s}");
+        let s = calculate("a 10 W lamp for 2.5 hours, then a 20000 mAh power bank").unwrap();
+        assert!(s.contains("25 Wh"), "{s}");
     }
 }

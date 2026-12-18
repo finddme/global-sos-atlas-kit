@@ -75,6 +75,9 @@ struct Doc {
     spread: u64,
     #[serde(skip)]
     original_path: PathBuf,
+    /// An unadapted NHS copy (licence "… NHS terms …" in record.json).
+    #[serde(skip)]
+    kit_document: bool,
 }
 fn hash(b: &[u8]) -> String {
     format!("{:x}", Sha256::digest(b))
@@ -807,7 +810,7 @@ fn status_sections(
         Some((_, None)) => kv(Some(GREEN), "AI engine", "Running".into()),
         None => kv(Some(GREY), "AI engine", "Not using memory".into()),
     });
-    memory.push(Note("The AI uses about 1.6 GB while answering.".into()));
+    memory.push(Note(ai_runtime::answer_memory_note()));
 
     // Content
     let content_lines = vec![
@@ -1921,12 +1924,8 @@ fn narrow_for_console(docs: &mut [Doc]) {
 fn ai_corpus(docs: &[Doc]) -> Vec<serde_json::Value> {
     docs.iter()
         .map(|d| {
-            let record: serde_json::Value = serde_json::from_str(&d.record).unwrap_or_default();
-            let kit_document = record["license"]
-                .as_str()
-                .is_some_and(|l| l.contains("NHS terms"));
             serde_json::json!({"id":d.id,"title":d.title,"body":d.body,
-                "original_uri":d.original_uri,"kit_document":kit_document})
+                "original_uri":d.original_uri,"kit_document":d.kit_document})
         })
         .collect()
 }
@@ -2948,18 +2947,27 @@ mod tests {
             original_uri: String::new(),
             spread: 0,
             original_path: PathBuf::new(),
+            kit_document: false,
         }
     }
 
     #[test]
     fn ai_corpus_marks_nhs_documents_as_kit_documents() {
-        let mut nhs = doc("Burns and scalds", "First aid", "Cool the burn.");
-        nhs.record = r#"{"license":"OGL-3.0 + NHS terms 3.6(a)"}"#.into();
-        let mut ukhsa = doc("Keeping warm", "Shelter", "Wear layers.");
-        ukhsa.record = r#"{"license":"OGL-3.0","rights":{"basis":"not NHS terms"}}"#.into();
-        let corpus = ai_corpus(&[nhs, ukhsa]);
-        assert_eq!(corpus[0]["kit_document"], true);
-        assert_eq!(corpus[1]["kit_document"], false);
+        // Through the real loader: the licence comes from record.json.
+        let root = project_root().join("dev/content-library");
+        if !root.join("approved.json").exists() {
+            return;
+        }
+        let (docs, _) = load(&root).unwrap();
+        let corpus = ai_corpus(&docs);
+        let marked = |id: &str| {
+            corpus
+                .iter()
+                .find(|d| d["id"] == id)
+                .map(|d| d["kit_document"].clone())
+        };
+        assert_eq!(marked("nhs-fever-children"), Some(serde_json::json!(true)));
+        assert_eq!(marked("nema-stay-informed"), Some(serde_json::json!(false)));
     }
 
     #[test]

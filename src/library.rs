@@ -107,6 +107,9 @@ pub(super) fn load_approved(root: &Path) -> Result<(Vec<Doc>, PathBuf), Error> {
             ),
             original_path,
             spread: 0,
+            kit_document: [&r["license"], &r["rights"]["license"]]
+                .iter()
+                .any(|l| l.as_str().is_some_and(|l| l.contains("NHS terms"))),
         });
     }
     Ok((docs, root.to_path_buf()))

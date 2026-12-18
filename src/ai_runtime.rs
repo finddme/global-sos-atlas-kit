@@ -76,6 +76,13 @@ pub fn memory_level(available_kib: Option<u64>) -> MemoryLevel {
         _ => MemoryLevel::Enough,
     }
 }
+/// Status screen note: the engine's use while answering is about the minimum.
+pub fn answer_memory_note() -> String {
+    format!(
+        "The AI uses about {} while answering.",
+        gib(MEMORY_MINIMUM_KIB)
+    )
+}
 pub fn gib(kib: u64) -> String {
     format!("{:.1}GB", kib as f64 / (1024.0 * 1024.0))
 }
@@ -1336,14 +1343,20 @@ fn answer(
         agentic_policy::query_schema()["schema"].clone(),
         160,
     );
+    // The fallback is the question's own words, English or not.
+    let mut fell_back = false;
     let mut query = match query_result {
         Ok(v) => v,
-        Err(e) if matches!(e.code, Code::Schema | Code::Length) => ai_policy::fallback_queries(q),
+        Err(e) if matches!(e.code, Code::Schema | Code::Length) => {
+            fell_back = true;
+            ai_policy::fallback_queries(q)
+        }
         Err(e) => return Err(e),
     };
     // The documents are English: a question in another language needs English
-    // keywords. Ask once more if the model wrote them in the question's language.
-    if english_queries(&query).is_empty() {
+    // keywords. Ask once more if the model wrote them in the question's
+    // language, or if the query step failed.
+    if fell_back || english_queries(&query).is_empty() {
         client.stage("query-repair");
         match client.ask(
             agent_prompts::QUERY_BASE,
@@ -1425,7 +1438,12 @@ fn answer(
         .as_array()
         .ok_or("Invalid selected IDs")?;
     let mut selected_owned = crate::grounding::selected_docs(&passages, ids);
-    crate::grounding::complete_context(&mut selected_owned, &found.candidates, q);
+    // The English keywords too: section headings and audience words are English.
+    crate::grounding::complete_context(
+        &mut selected_owned,
+        &found.candidates,
+        &format!("{q}\n{}", found.queries.join(" ")),
+    );
     if selected_owned.is_empty() {
         return Err(fail(
             Code::NoEvidence,
@@ -1494,6 +1512,11 @@ fn answer(
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or("Empty answer")?;
+    // The model says the documents do not cover it: show the app's own
+    // no-evidence view (search guidance), not an AI answer with sources.
+    if text.trim().starts_with(agent_prompts::NO_SOURCE) {
+        return Err(fail(Code::NoEvidence, agent_prompts::NO_SOURCE));
+    }
     let mut grounds = usable
         .iter()
         .map(|d| d["body"].as_str().unwrap_or(""))
@@ -2420,6 +2443,10 @@ mod reliability_tests {
         assert!(low_memory_text(4_000_000).contains("3.8GB"));
         assert!(low_memory_text(4_000_000).contains("[Enter or y]"));
         assert!(too_low_memory_text(2_700_000).contains("minimum of 3.0GB"));
+        assert_eq!(
+            answer_memory_note(),
+            "The AI uses about 3.0GB while answering."
+        );
         let p = std::env::temp_dir().join(format!("sos-asset-test-{}", std::process::id()));
         fs::write(&p, b"corrupt").unwrap();
         let cancelled = AtomicBool::new(false);
@@ -3256,6 +3283,65 @@ mod language_flow_tests {
             .as_str()
             .unwrap()
             .contains("in English"));
+    }
+
+    #[test]
+    fn failed_query_step_still_asks_for_english_queries() {
+        // The question's own words (fallback) are not English keywords.
+        let (result, requests) = ask(
+            vec![
+                "not json",
+                r#"{"language":"Spanish","queries":["boil water"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nHierva el agua durante 1 minuto.",
+            ],
+            &[],
+            "¿Cuánto tiempo hiervo el agua si hay aviso?",
+        );
+        let update = result.unwrap();
+        assert!(update.text.contains("Hierva el agua"), "{}", update.text);
+        assert!(answer_systems(&requests)
+            .iter()
+            .all(|s| s.contains("Write the answer in Spanish.")));
+    }
+
+    #[test]
+    fn non_english_question_gets_context_from_english_keywords() {
+        let corpus = vec![json!({"id":"medicine","title":"Ibuprofen",
+            "body":"## How to use ibuprofen\n\nTake ibuprofen with food or milk so it does not upset the stomach.\n\n## Side effects\n\nStop taking ibuprofen and get help if you have stomach pain.\n\n## Who can use it\n\nFor infants, check the separate product guidance before giving it.",
+            "original_uri":"","kit_document":false})];
+        let (result, requests) = ask_with(
+            corpus,
+            vec![
+                r#"{"language":"Spanish","queries":["ibuprofen baby"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nTómelo con comida.",
+            ],
+            &[],
+            "¿Puedo darle ibuprofeno a mi bebé?",
+        );
+        result.unwrap();
+        let answer_input = requests
+            .iter()
+            .filter(|(p, _)| p == "/apply-template")
+            .last()
+            .map(|(_, b)| b["messages"].to_string())
+            .unwrap();
+        assert!(answer_input.contains("For infants"), "{answer_input}");
+    }
+
+    #[test]
+    fn model_refusal_ends_as_no_evidence() {
+        let (result, _) = ask(
+            vec![
+                r#"{"language":"English","queries":["boil water"]}"#,
+                SELECT,
+                "<|channel>thought\nok\n<channel|>\nThe kit documents do not cover this.",
+            ],
+            &[],
+            "What is the dose of amoxicillin for a dog?",
+        );
+        assert_eq!(result.unwrap_err().code, Code::NoEvidence);
     }
 
     #[test]

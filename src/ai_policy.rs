@@ -215,7 +215,62 @@ pub fn completion(v: &Value) -> Result<bool> {
     }
     Ok(true)
 }
+/// Digits of other scripts as ASCII, and Chinese numerals before a unit
+/// (十分钟 → 10分钟), so the number check sees them.
+fn ascii_numbers(s: &str) -> String {
+    const ZEROS: [u32; 7] = [0xFF10, 0x0660, 0x06F0, 0x0966, 0x09E6, 0x0E50, 0x0A66];
+    const UNITS: [&str; 14] = [
+        "分钟", "分鐘", "秒", "小时", "小時", "天", "周", "度", "毫升", "升", "毫克", "克", "片",
+        "岁",
+    ];
+    let digit = |c: char| {
+        ZEROS
+            .iter()
+            .find(|&&z| (z..z + 10).contains(&(c as u32)))
+            .map(|&z| char::from(b'0' + (c as u32 - z) as u8))
+    };
+    let han = |c: char| {
+        "零〇一二两三四五六七八九".find(c).map(|i| {
+            let i = "零〇一二两三四五六七八九"[..i].chars().count() as u64;
+            [0, 0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9][i as usize]
+        })
+    };
+    let place = |c: char| match c {
+        '十' => Some(10),
+        '百' => Some(100),
+        '千' => Some(1000),
+        _ => None,
+    };
+    let chars: Vec<char> = s.chars().map(|c| digit(c).unwrap_or(c)).collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let mut j = i;
+        while j < chars.len() && (han(chars[j]).is_some() || place(chars[j]).is_some()) {
+            j += 1;
+        }
+        let rest: String = chars[j..].iter().take(2).collect();
+        if j > i && UNITS.iter().any(|u| rest.starts_with(u)) {
+            let (mut total, mut current) = (0u64, 0u64);
+            for &c in &chars[i..j] {
+                if let Some(d) = han(c) {
+                    current = d;
+                } else if let Some(p) = place(c) {
+                    total += current.max(1) * p;
+                    current = 0;
+                }
+            }
+            out.push_str(&format!(" {} ", total + current));
+            i = j;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
 pub fn numbers(s: &str) -> HashSet<String> {
+    let s = &ascii_numbers(s);
     let content = s
         .lines()
         .map(|line| {
@@ -517,6 +572,32 @@ mod tests {
             Code::UnsupportedClaim
         );
         assert!(answer_check("Boil for 1 minute.", "Boil for 1 minute.").is_ok());
+    }
+    #[test]
+    fn numbers_in_other_scripts_are_checked() {
+        let evidence = "Cool the burn under cool running water for 20 minutes.";
+        for changed in [
+            "冷水冲洗十分钟。",
+            "１０分钟",
+            "१० मिनट तक ठंडा पानी",
+            "لمدة ١٠ دقائق",
+        ] {
+            assert_eq!(
+                answer_check(changed, evidence).unwrap_err().code,
+                Code::UnsupportedClaim,
+                "{changed}"
+            );
+        }
+        for kept in [
+            "冷水冲洗二十分钟。",
+            "２０分钟",
+            "२० मिनट तक ठंडा पानी",
+            "لمدة ٢٠ دقيقة",
+        ] {
+            assert!(answer_check(kept, evidence).is_ok(), "{kept}");
+        }
+        assert!(numbers("两小时").contains("2"));
+        assert!(numbers("一百二十五毫升").contains("125"));
     }
     #[test]
     fn refuses_when_no_document_supports_the_answer() {

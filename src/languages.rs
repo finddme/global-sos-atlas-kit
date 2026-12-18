@@ -36,7 +36,11 @@ pub fn answer_language(detected: &str, english_answers: &[&str]) -> (String, boo
     if !plausible || name.eq_ignore_ascii_case("english") {
         return ("English".into(), false);
     }
-    if english_answers.iter().any(|l| l.eq_ignore_ascii_case(name)) {
+    // "Brazilian Portuguese" or "Modern Standard Arabic" match their language.
+    if english_answers
+        .iter()
+        .any(|l| name.split([' ', '-']).any(|w| w.eq_ignore_ascii_case(l)))
+    {
         return ("English".into(), true);
     }
     (name.to_owned(), false)
@@ -59,6 +63,14 @@ mod tests {
             assert_eq!(
                 answer_language(weak, ENGLISH_ANSWER_LANGUAGES),
                 ("English".into(), true)
+            );
+        }
+        // Variants the model may report still match the listed language.
+        for variant in ["Brazilian Portuguese", "Modern Standard Arabic", "hindi"] {
+            assert_eq!(
+                answer_language(variant, ENGLISH_ANSWER_LANGUAGES),
+                ("English".into(), true),
+                "{variant}"
             );
         }
         for good in ["Spanish", "French", "Chinese", "Korean"] {

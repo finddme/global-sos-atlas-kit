@@ -2,7 +2,7 @@
 
 A portable app for looking up disaster and survival knowledge on a PC when the internet is down. Copy the folder to a USB stick or any drive and run it without installing anything. It is the worldwide edition of [Korea SOS Atlas Kit](https://github.com/finddme/korea-sos-atlas-kit) <!-- name-gate:allow -->.
 
-> **In development — there is no release yet.** The app builds and runs with reviewed English documents and offline maps; the AI is not ready. See [What works today](#what-works-today).
+> **In development — there is no release yet.** The app builds and runs with reviewed English documents and offline maps; the AI (optional pack) works and is marked experimental. See [What works today](#what-works-today).
 
 This is not a rescue service. If official guidance is available, follow it first.
 
@@ -19,7 +19,7 @@ This is not a rescue service. If official guidance is available, follow it first
 | App (terminal UI, search, reading, status screen) | Works, in English |
 | Documents | Works: English documents with sources, reviewed for rights and for use in any country. Counts and gaps are on the Status screen. The documents are added when the kit is packaged; they are not in this repository |
 | Maps | Works. The viewer comes with the world base map; country maps are installed from the map window (see [Maps](#maps)) |
-| AI | Off in this build. Its prompts and safety policy are being rewritten in English |
+| AI | Works with the AI pack: Qwen3.5 4B, experimental, sources first. Answers in the language you ask in; Arabic, Hindi and Portuguese questions get English answers. Needs about 3 GB of free memory |
 | Shelters, water points and medical facilities | Not part of this edition |
 
 ## Maps
