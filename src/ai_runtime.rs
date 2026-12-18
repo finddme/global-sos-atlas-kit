@@ -1257,7 +1257,7 @@ fn serve(
         }
         thread::sleep(Duration::from_millis(100));
     }
-    let _=updates.send(Update::new("READY",format!("{} is ready. Type a question in the box below and press Enter.\nAI answers can be wrong. Always check the documents with [s View sources] below the answer.",model.file_name().unwrap_or_default().to_string_lossy())));
+    let _=updates.send(Update::new("READY",format!("{} is ready. Type a question in the box below and press Enter.\nAI answers can be wrong. Always check the documents with [s View sources] below the answer.",assets.model_name)));
     while !cancel.load(Ordering::Acquire) {
         if server.0.try_wait().map_err(|e| e.to_string())?.is_some() {
             return Err(fail(
@@ -1268,6 +1268,7 @@ fn serve(
         match commands.recv_timeout(Duration::from_millis(100)) {
             Ok(q) => {
                 client.candidates.borrow_mut().clear();
+                *client.language.borrow_mut() = "English".into();
                 *client.budget.borrow_mut() = Some(ai_policy::Budget::new());
                 let result = answer(&client, corpus, &q, updates);
                 client.log(json!({"event":"question_end","error":result.as_ref().err().map(|e|format!("{:?}",e.code)),"elapsed_ms":client.budget.borrow().as_ref().map(|b|b.start.elapsed().as_millis())}));
@@ -1279,7 +1280,7 @@ fn serve(
                     Ok(u) => u,
                     Err(e) => {
                         let candidates = client.candidates.borrow();
-                        failure_update(corpus, &q, &candidates, &e)
+                        failure_update(corpus, &q, &candidates, &e, &client.language.borrow())
                     }
                 };
                 let stop_after = update.phase == "ERROR";
@@ -1369,16 +1370,16 @@ fn answer(
             Err(e) => return Err(e),
         }
     }
-    let hints = crate::topic_hints::hints(q);
-    let keywords = english_queries(&query);
-    if keywords.is_empty() && hints.is_empty() {
-        return Err(fail(Code::NoEvidence, agent_prompts::NO_SOURCE));
-    }
     let (language, english_notice) = crate::languages::answer_language(
         query["language"].as_str().unwrap_or(""),
         client.english_answers,
     );
     *client.language.borrow_mut() = language.clone();
+    let hints = crate::topic_hints::hints(q);
+    let keywords = english_queries(&query);
+    if keywords.is_empty() && hints.is_empty() {
+        return Err(fail(Code::NoEvidence, agent_prompts::NO_SOURCE));
+    }
     let keywords = json!({ "queries": keywords }).to_string();
     let found = search_processing::search_with_hints(&keywords, q, &hints, |query| {
         let terms: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -2375,7 +2376,7 @@ fn failure_help(error: &ai_policy::Failure) -> String {
             "The question is too much to handle at once. Ask one thing at a time."
         }
         Code::NoEvidence => {
-            "The kit documents do not cover this. Try searching by document name or key word."
+            "No answer was found in the kit documents. They may not cover this, or the search words may have missed it. Try searching by document name or key word."
         }
         Code::Deadline => "The answer took too long, so the AI was stopped.",
         Code::Memory => {
@@ -2401,12 +2402,19 @@ fn failure_update(
     q: &str,
     candidates: &[Value],
     error: &ai_policy::Failure,
+    language: &str,
 ) -> Update {
     let mut update = if candidates.is_empty() || error.code == Code::Freshness {
         fallback(corpus, q, error)
     } else {
         fallback_candidates(candidates, error)
     };
+    if error.code == Code::NoEvidence {
+        if let Some(line) = crate::languages::no_answer_line(language) {
+            let help = failure_help(error);
+            update.text = update.text.replacen(&help, &format!("{help}\n{line}"), 1);
+        }
+    }
     if error.stops_engine() {
         update.phase = "ERROR".into();
         update.text.push_str("\n\nThe AI has been turned off. Documents can still be opened. Press [p] AI ON to use it again.");
@@ -2660,6 +2668,31 @@ fn fallback_candidates(docs: &[Value], error: &ai_policy::Failure) -> Update {
 mod offline_boundary_test {
     use super::*;
     #[test]
+    fn no_evidence_text_does_not_claim_the_kit_lacks_it() {
+        let text = failure_help(&fail(Code::NoEvidence, ""));
+        assert!(text.contains("No answer was found in the kit documents. They may not cover this, or the search words may have missed it."));
+        assert!(!text.contains("do not cover this."));
+    }
+    #[test]
+    fn no_evidence_adds_the_question_language() {
+        let docs = vec![json!({"id":"source","title":"Document","body":"Evidence"})];
+        let text = |language: &str, code: Code, candidates: &[Value]| {
+            failure_update(&docs, "question", candidates, &fail(code, ""), language).text
+        };
+        let spanish = "No se encontró una respuesta en los documentos del kit.";
+        for candidates in [&docs[..], &[]] {
+            let t = text("Spanish", Code::NoEvidence, candidates);
+            assert!(t.contains("No answer was found in the kit documents."));
+            assert!(t.contains(spanish), "{t}");
+        }
+        assert!(text("Simplified Chinese", Code::NoEvidence, &docs).contains("没有找到答案"));
+        assert!(!text("Spanish", Code::Length, &docs).contains(spanish));
+        assert_eq!(
+            text("Arabic", Code::NoEvidence, &docs),
+            text("English", Code::NoEvidence, &docs)
+        );
+    }
+    #[test]
     fn failures_keep_readable_sources_and_explain_recovery() {
         let docs = vec![
             json!({"id":"source","title":"Reviewed document","body":"A document with conditions","selected_passage":true}),
@@ -2679,7 +2712,7 @@ mod offline_boundary_test {
             Code::Internal,
         ] {
             let error = fail(code, "technical payload must not appear");
-            let u = failure_update(&docs, "document", &docs, &error);
+            let u = failure_update(&docs, "document", &docs, &error, "English");
             assert_eq!(u.sources, ["source"]);
             assert!(u.text.contains("A document with conditions"));
             assert!(!u.text.contains("technical payload"));
@@ -2691,6 +2724,7 @@ mod offline_boundary_test {
             "missing document",
             &[],
             &fail(Code::NoEvidence, "none"),
+            "English",
         );
         assert!(u.sources.is_empty());
         assert!(u.text.contains("Press [/] to search"));
@@ -2742,6 +2776,7 @@ mod offline_boundary_test {
                 "question",
                 &docs,
                 &fail(Code::Engine, "internal"),
+                "English",
             ))
             .unwrap();
         }));

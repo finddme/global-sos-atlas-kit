@@ -68,6 +68,9 @@ pub struct Asset {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiAssets {
+    /// Shown when the model is ready: the manifest's model name, or the file
+    /// name when there is none (or the model file is overridden).
+    pub model_name: String,
     pub model: Asset,
     /// Further GGUF shards after `model` (the AI pack splits the model so each
     /// download stays under GitHub's 2 GB limit; llama.cpp loads the rest itself).
@@ -187,8 +190,17 @@ pub fn ai_assets(data: &Path) -> Result<AiAssets, String> {
             .transpose()?
             .unwrap_or_default()
     };
+    let model_name = manifest["model"]["name"]
+        .as_str()
+        .filter(|_| env("SOS_AI_MODEL").is_none())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let file = model.path.file_name().unwrap_or_default();
+            file.to_string_lossy().into_owned()
+        });
     let thinking = thinking_format(&manifest["model"], env("SOS_AI_THINKING").as_deref());
     Ok(AiAssets {
+        model_name,
         model,
         model_parts,
         engine,
@@ -313,6 +325,28 @@ mod tests {
             &j(r#"{"thinking":"none"}"#),
             Some("channel")
         ));
+    }
+
+    #[test]
+    fn model_name_comes_from_the_manifest() {
+        let data = tmp("model-name");
+        let h = "a".repeat(64);
+        for (name, expected) in [
+            (Some("Qwen3.5 4B Q4_K_M"), "Qwen3.5 4B Q4_K_M"),
+            (None, "m-00001-of-00002.gguf"),
+        ] {
+            let mut manifest = serde_json::json!({
+                "version": 1,
+                "model": {"file": "models/m-00001-of-00002.gguf", "sha256": h},
+                "engine": {platform(): {"file": "runtime/e", "sha256": h}}
+            });
+            if let Some(name) = name {
+                manifest["model"]["name"] = name.into();
+            }
+            fs::write(data.join("assets.json"), manifest.to_string()).unwrap();
+            assert_eq!(ai_assets(&data).unwrap().model_name, expected);
+        }
+        fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

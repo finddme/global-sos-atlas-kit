@@ -23,6 +23,25 @@ pub const ENGLISH_ANSWER_LANGUAGES: &[&str] = &["Arabic", "Hindi", "Portuguese"]
 /// Shown above an answer given in English for one of those languages.
 pub const ENGLISH_ANSWER_NOTICE: &str = "Answers for this language are given in English.";
 
+/// The "no answer was found" line in the language of the question, for the
+/// languages the AI answers in. The English text is always shown above it.
+pub fn no_answer_line(language: &str) -> Option<&'static str> {
+    const LINES: [(&str, &str); 4] = [
+        ("Spanish", "No se encontró una respuesta en los documentos del kit. Pruebe a buscar con una palabra clave en inglés."),
+        ("French", "Aucune réponse n'a été trouvée dans les documents du kit. Essayez de chercher avec un mot-clé en anglais."),
+        ("Chinese", "在工具包的文档中没有找到答案。请尝试用英文关键词搜索。"),
+        ("Korean", "키트 문서에서 답을 찾지 못했습니다. 영어 핵심 낱말로 검색해 보세요."), // gate:allow
+    ];
+    LINES
+        .iter()
+        .find(|(name, _)| {
+            language
+                .split([' ', '-'])
+                .any(|w| w.eq_ignore_ascii_case(name))
+        })
+        .map(|(_, line)| *line)
+}
+
 /// The language to answer in, from the language the model detected in the
 /// question, and whether to show the English-answer notice. A missing or
 /// odd value means English.
