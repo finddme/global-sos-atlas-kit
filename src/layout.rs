@@ -208,27 +208,17 @@ pub const AI_PACK_MISSING: &str = "The AI add-on pack is not installed. Download
 /// The manifest is readable but some model or engine file is not there yet:
 /// the AI pack can be installed from its zips (see `ai_pack`).
 pub fn ai_files_missing(data: &Path) -> bool {
-    AI_IN_THIS_BUILD
-        && ai_assets(data).is_ok_and(|a| {
-            std::iter::once(&a.model)
-                .chain(&a.model_parts)
-                .chain(std::iter::once(&a.engine))
-                .chain(&a.engine_libs)
-                .any(|x| !x.path.is_file())
-        })
+    ai_assets(data).is_ok_and(|a| {
+        std::iter::once(&a.model)
+            .chain(&a.model_parts)
+            .chain(std::iter::once(&a.engine))
+            .chain(&a.engine_libs)
+            .any(|x| !x.path.is_file())
+    })
 }
-
-/// The AI's prompts and safety policy are still the Korea edition's Korean
-/// ones. Until they are rewritten in English (plan 4), the default build keeps
-/// the AI off; `--features ai-preview` turns it on for development.
-pub const AI_IN_THIS_BUILD: bool = cfg!(feature = "ai-preview");
-pub const AI_NOT_IN_THIS_BUILD: &str = "AI is not available in this build yet.";
 
 /// Why the AI cannot be used right now, if it cannot.
 pub fn ai_unavailable_reason(data: &Path) -> Option<String> {
-    if !AI_IN_THIS_BUILD {
-        return Some(AI_NOT_IN_THIS_BUILD.into());
-    }
     ai_files_reason(data)
 }
 
@@ -291,10 +281,9 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
 
-    #[cfg(not(feature = "ai-preview"))]
     #[test]
-    fn ai_is_off_in_the_default_build_even_with_the_pack_present() {
-        let data = tmp("ai-off");
+    fn ai_is_on_when_the_pack_is_present() {
+        let data = tmp("ai-on");
         let h = "a".repeat(64);
         let manifest = serde_json::json!({
             "version": 1,
@@ -302,21 +291,15 @@ mod tests {
             "engine": {platform(): {"file": "runtime/e", "sha256": h}}
         });
         fs::write(data.join("assets.json"), manifest.to_string()).unwrap();
-        // Pack not installed: no offer to install it either.
-        assert!(!ai_files_missing(&data));
-        assert_eq!(
-            ai_unavailable_reason(&data).as_deref(),
-            Some("AI is not available in this build yet.")
-        );
+        // Pack not installed yet: the app offers to install it.
+        assert!(ai_files_missing(&data));
+        assert!(ai_unavailable_reason(&data).is_some());
         fs::create_dir_all(data.join("models")).unwrap();
         fs::create_dir_all(data.join("runtime")).unwrap();
         fs::write(data.join("models/m.gguf"), "x").unwrap();
         fs::write(data.join("runtime/e"), "x").unwrap();
-        assert_eq!(ai_files_reason(&data), None);
-        assert_eq!(
-            ai_unavailable_reason(&data).as_deref(),
-            Some("AI is not available in this build yet.")
-        );
+        assert!(!ai_files_missing(&data));
+        assert_eq!(ai_unavailable_reason(&data), None);
         fs::remove_dir_all(data).unwrap();
     }
 

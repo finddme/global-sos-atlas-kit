@@ -53,13 +53,14 @@ pub struct Controller {
     installing: bool,
 }
 
-/// Available-memory tiers for starting the model (KiB). Measured 2026-11-25 on
-/// Windows: the engine's working set during an answer is about 1.6 GiB (about
-/// 1.35 GiB of mapped model pages and 0.26 GiB of its own memory). Below the
-/// minimum the model is not started; between minimum and recommended the user
-/// decides; while running, the model is stopped below `MEMORY_RUNTIME_FLOOR_KIB`.
-pub const MEMORY_RECOMMENDED_KIB: u64 = 3 * 1024 * 1024;
-pub const MEMORY_MINIMUM_KIB: u64 = 1536 * 1024;
+/// Available-memory tiers for starting the model (KiB). Qwen3.5 4B Q4_K_M,
+/// measured 2026-12-18 on Linux: the engine's peak resident memory while
+/// answering is 2.98 GiB (the dense model's mapped pages are all read).
+/// To be re-measured on Windows before release. Below the minimum the model
+/// is not started; between minimum and recommended the user decides; while
+/// running, the model is stopped below `MEMORY_RUNTIME_FLOOR_KIB`.
+pub const MEMORY_RECOMMENDED_KIB: u64 = 4608 * 1024;
+pub const MEMORY_MINIMUM_KIB: u64 = 3 * 1024 * 1024;
 const MEMORY_RUNTIME_FLOOR_KIB: u64 = 512 * 1024;
 
 #[derive(Debug, PartialEq)]
@@ -2402,21 +2403,23 @@ mod reliability_tests {
     use super::*;
     #[test]
     fn memory_guard_and_corrupt_asset() {
-        assert!(check_available_memory(Some(2_000_000)).is_ok());
+        // Qwen3.5 4B: engine peak 2.98 GiB (plan 4, Linux): minimum 3 GiB,
+        // recommended 4.5 GiB.
+        assert!(check_available_memory(Some(3_300_000)).is_ok());
         assert_eq!(
-            check_available_memory(Some(1_000_000)).unwrap_err().code,
+            check_available_memory(Some(2_000_000)).unwrap_err().code,
             Code::Memory
         );
-        assert_eq!(memory_level(Some(4_000_000)), MemoryLevel::Enough);
+        assert_eq!(memory_level(Some(5_000_000)), MemoryLevel::Enough);
         assert_eq!(memory_level(None), MemoryLevel::Enough);
-        assert_eq!(memory_level(Some(2_700_000)), MemoryLevel::Low(2_700_000));
+        assert_eq!(memory_level(Some(4_000_000)), MemoryLevel::Low(4_000_000));
         assert_eq!(
-            memory_level(Some(1_000_000)),
-            MemoryLevel::TooLow(1_000_000)
+            memory_level(Some(2_700_000)),
+            MemoryLevel::TooLow(2_700_000)
         );
-        assert!(low_memory_text(2_700_000).contains("2.6GB"));
-        assert!(low_memory_text(2_700_000).contains("[Enter or y]"));
-        assert!(too_low_memory_text(1_000_000).contains("minimum of 1.5GB"));
+        assert!(low_memory_text(4_000_000).contains("3.8GB"));
+        assert!(low_memory_text(4_000_000).contains("[Enter or y]"));
+        assert!(too_low_memory_text(2_700_000).contains("minimum of 3.0GB"));
         let p = std::env::temp_dir().join(format!("sos-asset-test-{}", std::process::id()));
         fs::write(&p, b"corrupt").unwrap();
         let cancelled = AtomicBool::new(false);
@@ -2779,31 +2782,6 @@ mod offline_boundary_test {
 mod grounding_regression {
     use super::*;
     #[test]
-    #[ignore = "requires six saved coverage replay outputs; no model execution"]
-    fn saved_coverage_outputs_pass_format_guards() {
-        let root = crate::project_root()
-            .join("dev/poc/model-evaluation/runs/2026-11-17-gemma-coverage-replay");
-        let mut checks = vec![];
-        for id in ["KO-009", "KO-020", "KO-021", "KO-038", "KO-060", "KO-062"] {
-            let dir = root.join("trace").join(id);
-            let path = fs::read_dir(dir)
-                .unwrap()
-                .map(|e| e.unwrap().path())
-                .find(|p| p.to_string_lossy().ends_with("-answer.json"))
-                .unwrap();
-            let record: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-            let result = record["result"].as_str().expect("No completed answer");
-            let validation = ai_policy::answer_check(result, record["user"].as_str().unwrap());
-            checks.push(json!({"id":id,"characters":result.chars().count(),"accepted":validation.is_ok(),"error":validation.err().map(|e|e.to_string())}));
-        }
-        fs::write(
-            root.join("format-guard-recheck.json"),
-            serde_json::to_string_pretty(&checks).unwrap(),
-        )
-        .unwrap();
-        assert!(checks.iter().all(|c| c["accepted"] == true), "{checks:?}");
-    }
-    #[test]
     #[ignore = "real bounded semantic regression suite; manual source review required"]
     fn real_grounding_suite() {
         let root = crate::project_root();
@@ -2984,6 +2962,7 @@ mod active_cancel_regression {
             .unwrap()
             .flatten()
             .any(|e| e.file_name().to_string_lossy().starts_with(&prefix)));
+        fs::create_dir_all(root.join("dev/poc/ai-reliability")).unwrap();
         fs::write(root.join("dev/poc/ai-reliability/cancel-during-answer.json"),json!({"cancel_phase":"ANSWERING","wait_after_phase_seconds":3,"stop_ms":t.elapsed().as_millis(),"model_process_gone":true,"scratch_removed":true,"final_phase":c.status.phase}).to_string()).unwrap();
     }
 }

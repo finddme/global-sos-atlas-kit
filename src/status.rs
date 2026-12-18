@@ -111,7 +111,17 @@ pub(super) fn report(root: &Path) -> Result<String, Error> {
         None => s.push_str("- No map file list yet: only the world base map.\n\n"),
     }
     s.push_str("## AI\n\n");
-    s.push_str("- Off in the default build until its prompts and policy are rewritten in English (plan 4).\n");
+    let model = root
+        .parent()
+        .and_then(|data| fs::read_to_string(data.join("assets.json")).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|m| m["model"]["name"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "(no assets.json)".into());
+    s.push_str(&format!(
+        "- Model: {model}. Experimental · sources first; turned on with `p` once the AI pack is installed.\n- Evaluated in {}.\n- Answered in English: {}.\n",
+        languages::EVALUATED_LANGUAGES.join(", "),
+        languages::ENGLISH_ANSWER_LANGUAGES.join(", ")
+    ));
     Ok(s)
 }
 
@@ -126,6 +136,24 @@ mod tests {
         for word in ["shelter", "Shelter", "facilit", "Facilit"] {
             assert!(!text.contains(word), "{word}");
         }
+    }
+
+    #[test]
+    fn status_reports_the_ai_model_and_languages() {
+        let text = report(&crate::test_support::fixture_root()).unwrap();
+        let ai = text.split("## AI\n\n").nth(1).unwrap();
+        assert!(!ai.contains("Off in the default build"), "{ai}");
+        assert!(ai.contains("- Model: "), "{ai}");
+        assert!(
+            ai.contains(
+                "Evaluated in English, Spanish, French, Arabic, Chinese, Hindi, Portuguese, Korean"
+            ),
+            "{ai}"
+        );
+        assert!(
+            ai.contains("Answered in English: Arabic, Hindi, Portuguese"),
+            "{ai}"
+        );
     }
 
     #[test]

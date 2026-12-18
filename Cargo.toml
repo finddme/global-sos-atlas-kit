@@ -7,8 +7,6 @@ publish = false
 
 [features]
 dev-tools = []
-# Turns the AI on while its prompts and policy are still Korean (plan 4 removes this).
-ai-preview = []
 
 [dependencies]
 ratatui = "=0.29.0"

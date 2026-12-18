@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Which language the AI answers in.
 
+/// Languages of the plan 4 model test (2026-12-18).
+pub const EVALUATED_LANGUAGES: &[&str] = &[
+    "English",
+    "Spanish",
+    "French",
+    "Arabic",
+    "Chinese",
+    "Hindi",
+    "Portuguese",
+    "Korean",
+];
+
 /// Languages whose answers the chosen model writes poorly (below 75% of its
 /// English score in the plan 4 evaluation); their questions are answered in
 /// English with a notice. From the plan 4 evaluation of Qwen3.5 4B
