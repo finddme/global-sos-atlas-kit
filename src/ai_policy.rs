@@ -269,8 +269,27 @@ fn ascii_numbers(s: &str) -> String {
     }
     out
 }
+/// "1,5" as "1.5", the way many languages write decimals. Thousands ("1,000")
+/// and lists ("1,2,3") are left alone.
+fn decimal_points(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let digit = |i: usize| chars.get(i).is_some_and(char::is_ascii_digit);
+    let separator = |i: usize| matches!(chars.get(i), Some(',' | '.'));
+    let mut out = String::with_capacity(s.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let decimal = c == ',' && i > 0 && digit(i - 1) && digit(i + 1) && {
+            let start = (0..i).rev().take_while(|&j| digit(j)).last().unwrap_or(i);
+            let end = (i + 1..).take_while(|&j| digit(j)).last().unwrap_or(i) + 1;
+            let listed_before = start >= 2 && separator(start - 1) && digit(start - 2);
+            let listed_after = separator(end) && digit(end + 1);
+            end - i - 1 <= 2 && !listed_before && !listed_after
+        };
+        out.push(if decimal { '.' } else { c });
+    }
+    out
+}
 pub fn numbers(s: &str) -> HashSet<String> {
-    let s = &ascii_numbers(s);
+    let s = &decimal_points(&ascii_numbers(s));
     let content = s
         .lines()
         .map(|line| {
@@ -572,6 +591,14 @@ mod tests {
             Code::UnsupportedClaim
         );
         assert!(answer_check("Boil for 1 minute.", "Boil for 1 minute.").is_ok());
+    }
+    #[test]
+    fn decimal_commas_match_decimal_points() {
+        assert!(answer_check("Beba 1,5 litros.", "Drink 1.5 litres.").is_ok());
+        assert!(answer_check("Beba 2,5 litros.", "Drink 1.5 litres.").is_err());
+        assert!(answer_check("Beba 1,5 litros.", "Drink 1 to 5 litres.").is_err());
+        assert!(answer_check("Use 1,000 ml.", "Use 1,000 ml.").is_ok());
+        assert!(answer_check("Steps 1, 2 and 3", "Steps 1,2,3").is_ok());
     }
     #[test]
     fn numbers_in_other_scripts_are_checked() {
