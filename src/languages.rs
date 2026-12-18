@@ -3,8 +3,10 @@
 
 /// Languages whose answers the chosen model writes poorly (below 75% of its
 /// English score in the plan 4 evaluation); their questions are answered in
-/// English with a notice. Filled from the evaluation in plan 4 Task 10.
-pub const ENGLISH_ANSWER_LANGUAGES: &[&str] = &[];
+/// English with a notice. From the plan 4 evaluation of Qwen3.5 4B
+/// (2026-12-18): these three had critical errors; the other evaluated
+/// languages (Spanish, French, Chinese, Korean) are answered in their own.
+pub const ENGLISH_ANSWER_LANGUAGES: &[&str] = &["Arabic", "Hindi", "Portuguese"];
 
 /// Shown above an answer given in English for one of those languages.
 pub const ENGLISH_ANSWER_NOTICE: &str = "Answers for this language are given in English.";
@@ -40,6 +42,19 @@ mod tests {
             answer_language("hindi", &["Hindi"]),
             ("English".into(), true)
         );
+        // Plan 4 evaluation (Qwen3.5 4B): critical errors in these three.
+        for weak in ["Arabic", "Hindi", "Portuguese"] {
+            assert_eq!(
+                answer_language(weak, ENGLISH_ANSWER_LANGUAGES),
+                ("English".into(), true)
+            );
+        }
+        for good in ["Spanish", "French", "Chinese", "Korean"] {
+            assert_eq!(
+                answer_language(good, ENGLISH_ANSWER_LANGUAGES),
+                (good.into(), false)
+            );
+        }
         for odd in [
             "",
             "   ",
