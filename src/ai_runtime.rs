@@ -338,6 +338,10 @@ impl Controller {
             };
         }
     }
+    /// The worker (and its engine) is still running, even after an error.
+    pub fn running(&self) -> bool {
+        self.worker.is_some()
+    }
     pub fn submit(&mut self, q: String) {
         if self.status.phase == "READY" && !q.trim().is_empty() {
             if let Some(tx) = &self.commands {

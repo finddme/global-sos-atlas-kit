@@ -1876,6 +1876,13 @@ fn ai_eval_run(docs: &[Doc], data: &Path, input: &Path) -> Result<(), Box<dyn st
         );
         io::Write::flush(&mut io::stdout())?;
         if phase != "READY" {
+            // A fatal error turns the AI off; `start` does nothing until the
+            // worker has released its engine.
+            let until = Instant::now() + Duration::from_secs(30);
+            while c.running() && Instant::now() < until {
+                c.poll();
+                thread::sleep(Duration::from_millis(50));
+            }
             start_model(&mut c)?;
         }
     }
