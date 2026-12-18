@@ -52,6 +52,16 @@ for dll in libc++.dll libunwind.dll libomp.dll libwinpthread-1.dll; do
 done
 cp "$SRC/LICENSE" "$OUT.new/LICENSE-llama.cpp"
 cp "$MINGW/LICENSE.TXT" "$OUT.new/LICENSE-llvm-mingw.txt"
+# Libraries bundled in the llama.cpp source and compiled into its DLLs.
+{
+    echo "Third-party code in llama.cpp, compiled into this engine"
+    for f in licenses/LICENSE-jsonhpp vendor/cpp-httplib/LICENSE vendor/hash/rotate-bits/LICENSE.md \
+        vendor/hash/sha256/LICENSE vendor/hash/xxhash/LICENSE; do
+        printf '\n==== %s\n\n' "$f"
+        cat "$SRC/$f"
+    done
+    printf '\n==== vendor/hash/sha1, vendor/stb, vendor/miniaudio, vendor/sheredom\n\nReleased into the public domain by their authors (stb and miniaudio: also available under MIT and MIT-0).\n'
+} > "$OUT.new/LICENSE-llama.cpp-vendor.txt"
 cat > "$OUT.new/BUILD-INFO.txt" <<EOF
 llama.cpp b12375 (commit $COMMIT), built by integrations/llama.cpp/build-windows.sh
 toolchain: llvm-mingw 20261104 (ucrt), cmake 4.4.5

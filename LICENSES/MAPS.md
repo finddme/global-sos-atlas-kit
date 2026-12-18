@@ -6,9 +6,9 @@ Inherited from the Korea edition's review (2026-11-14, updated 2026-11-25) and r
 
 | Part | Content | Rights |
 |---|---|---|
-| Map viewer | Organic Maps desktop release `2026.11.11-39` (`5c0c5ec0a706b9bea17b4d5b0b40e7b60f916a13`) with this repository's [usability patch](../integrations/organicmaps/global-2026.11.patch), built for Windows x64 on GitHub Actions | Apache-2.0. The original `LICENSE` and `NOTICE`, the patch and the build record are kept in `data/runtime/organicmaps-win-x64/licenses/` |
+| Map viewer | Organic Maps desktop release `2026.11.11-39` (`5c0c5ec0a706b9bea17b4d5b0b40e7b60f916a13`) with this repository's [usability patch](https://github.com/finddme/global-sos-atlas-kit/blob/main/integrations/organicmaps/global-2026.11.patch), built for Windows x64 on GitHub Actions | Apache-2.0. The original `LICENSE` and `NOTICE`, the patch and the build record are kept in `data/runtime/organicmaps-win-x64/licenses/` |
 | Runtime components | Qt 6.8.3, the Visual C++ runtime, Mesa 26.2.5 (llvmpipe) for CPU rendering | Each notice is kept in the same `licenses/` folder (including the Mesa and LLVM licences) |
-| Map data | The world base maps that come with the viewer (`World.mwm`, `WorldCoasts.mwm`). Country and region maps are not bundled: the user installs them from this repository's releases `maps-261110-a` and `maps-261110-b`, which hold unmodified Organic Maps map files of edition `261110` (1,159 files), copied once from a public Organic Maps mirror. Their SHA-256 list is [integrations/maps/sha256-261110.tsv](../integrations/maps/sha256-261110.tsv) | Organic Maps Binary Data License ([text](Organic-Maps-DATA-LICENSE.txt)). A Produced Work based on OpenStreetMap (ODbL) |
+| Map data | The world base maps that come with the viewer (`World.mwm`, `WorldCoasts.mwm`). Country and region maps are not bundled: the user installs them from this repository's releases `maps-261110-a` and `maps-261110-b`, which hold unmodified Organic Maps map files of edition `261110` (1,159 files), copied once from a public Organic Maps mirror. Their SHA-256 list is [integrations/maps/sha256-261110.tsv](https://github.com/finddme/global-sos-atlas-kit/blob/main/integrations/maps/sha256-261110.tsv) | Organic Maps Binary Data License ([text](Organic-Maps-DATA-LICENSE.txt)). A Produced Work based on OpenStreetMap (ODbL) |
 
 ## Organic Maps data conditions and how they are met
 
@@ -31,4 +31,4 @@ The map data carries its own sources: OpenStreetMap (ODbL), Wikipedia text (CC B
 
 ## Linux build (development only)
 
-The same patch builds on Linux for development; it is not part of a release. See [integrations/organicmaps/](../integrations/organicmaps/README.md).
+The same patch builds on Linux for development; it is not part of a release. See [integrations/organicmaps/](https://github.com/finddme/global-sos-atlas-kit/blob/main/integrations/organicmaps/README.md).

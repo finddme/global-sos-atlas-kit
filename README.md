@@ -67,7 +67,7 @@ Rust (2021 edition) is the only requirement for the app itself.
 ./build.sh          # cargo build --release --locked --offline
 ```
 
-The Windows x64 app is also built on GitHub Actions ([app-windows.yml](.github/workflows/app-windows.yml)). The map viewer and the inference engine are built from [integrations/](integrations/).
+The Windows x64 app is also built on GitHub Actions ([app-windows.yml](https://github.com/finddme/global-sos-atlas-kit/blob/main/.github/workflows/app-windows.yml)). The map viewer and the inference engine are built from [integrations/](https://github.com/finddme/global-sos-atlas-kit/tree/main/integrations).
 
 ## Licences
 
