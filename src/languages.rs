@@ -32,7 +32,27 @@ pub fn no_answer_line(language: &str) -> Option<&'static str> {
         ("Chinese", "在工具包的文档中没有找到答案。请尝试用英文关键词搜索。"),
         ("Korean", "키트 문서에서 답을 찾지 못했습니다. 영어 핵심 낱말로 검색해 보세요."), // gate:allow
     ];
-    LINES
+    line_for(&LINES, language)
+}
+
+/// Under every AI answer: the model may say the documents lack something that
+/// the search simply did not find.
+pub const SEARCH_HINT: &str = "If this does not answer your question, the search may have missed a document. Press [/] and try a key word.";
+
+/// `SEARCH_HINT` in the language of the answer.
+pub fn search_hint_line(language: &str) -> Option<&'static str> {
+    const LINES: [(&str, &str); 4] = [
+        ("Spanish", "Si esto no responde a su pregunta, la búsqueda puede no haber encontrado un documento. Pulse [/] y pruebe con una palabra clave en inglés."),
+        ("French", "Si cela ne répond pas à votre question, la recherche a peut-être manqué un document. Appuyez sur [/] et essayez un mot-clé en anglais."),
+        ("Chinese", "如果这没有回答您的问题，搜索可能遗漏了文档。请按 [/] 并尝试英文关键词。"),
+        ("Korean", "원하는 답이 아니면 검색이 문서를 놓쳤을 수 있습니다. [/]를 누르고 영어 핵심 낱말로 찾아보세요."), // gate:allow
+    ];
+    line_for(&LINES, language)
+}
+
+/// "Simplified Chinese" and "Mexican Spanish" match their language.
+fn line_for(lines: &[(&str, &'static str)], language: &str) -> Option<&'static str> {
+    lines
         .iter()
         .find(|(name, _)| {
             language

@@ -1590,7 +1590,11 @@ fn answer(
     } else {
         String::new()
     };
-    Ok(Update{phase:"READY".into(),text:format!("AI-generated answer · check it against the documents\nQuestion: {q}\n\n{notice}{scope}{text}{arithmetic}\n\nSources · press [s View sources] to open them on the left in the order [1] [2] … Check in the documents who and what they apply to.\n{}",labels.join("\n")),sources})
+    let hint = match crate::languages::search_hint_line(&language) {
+        Some(line) => format!("{}\n{line}", crate::languages::SEARCH_HINT),
+        None => crate::languages::SEARCH_HINT.to_owned(),
+    };
+    Ok(Update{phase:"READY".into(),text:format!("AI-generated answer · check it against the documents\nQuestion: {q}\n\n{notice}{scope}{text}{arithmetic}\n\n{hint}\n\nSources · press [s View sources] to open them on the left in the order [1] [2] … Check in the documents who and what they apply to.\n{}",labels.join("\n")),sources})
 }
 
 /// The model's search keywords that are written in English (ASCII with a letter).
@@ -3340,6 +3344,13 @@ mod language_flow_tests {
             "¿Cuánto tiempo hiervo el agua si hay aviso?",
         );
         let update = result.unwrap();
+        // A model can say the documents lack something the search missed.
+        let hint = update.text.find("the search may have missed a document");
+        let sources = update.text.find("Sources · press");
+        assert!(hint.is_some() && hint < sources, "{}", update.text);
+        assert!(update
+            .text
+            .contains("la búsqueda puede no haber encontrado"));
         assert!(update.text.contains("Hierva el agua"), "{}", update.text);
         assert!(answer_systems(&requests)
             .iter()
